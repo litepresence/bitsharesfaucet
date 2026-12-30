@@ -1,0 +1,95 @@
+"""What the faucet remembers, in one SQLite file: registrations, counters and its own secret."""
+import contextlib
+import os
+import secrets
+import sqlite3
+
+TABLES = """
+CREATE TABLE IF NOT EXISTS secret (one INTEGER PRIMARY KEY CHECK (one = 1), value BLOB NOT NULL);
+CREATE TABLE IF NOT EXISTS registration (
+    name TEXT PRIMARY KEY, pair TEXT NOT NULL UNIQUE, offer TEXT NOT NULL UNIQUE,
+    client TEXT, day INTEGER NOT NULL, state TEXT NOT NULL, fee INTEGER NOT NULL DEFAULT 0);
+CREATE TABLE IF NOT EXISTS offered (client TEXT NOT NULL, hour INTEGER NOT NULL, times INTEGER NOT NULL,
+    PRIMARY KEY (client, hour));
+"""
+
+
+class LimitReached(Exception):
+    pass
+
+
+class Store:
+    def __init__(self, path):
+        self.path = str(path)
+        os.close(os.open(self.path, os.O_CREAT | os.O_RDWR, 0o600))
+        with self._open() as db:
+            db.executescript(TABLES)
+            db.execute("INSERT OR IGNORE INTO secret VALUES (1, ?)", [secrets.token_bytes(32)])
+            [self.secret] = db.execute("SELECT value FROM secret").fetchone()
+
+    @contextlib.contextmanager
+    def _open(self):
+        db = sqlite3.connect(self.path, timeout=15, isolation_level=None)
+        try:
+            yield db
+        finally:
+            db.close()
+
+    @contextlib.contextmanager
+    def _alone(self):
+        """One writer at a time, so two requests can't both take the last free place."""
+        with self._open() as db:
+            db.execute("BEGIN IMMEDIATE")
+            try:
+                yield db
+            except BaseException:
+                db.execute("ROLLBACK")
+                raise
+            db.execute("COMMIT")
+
+    def count_offer(self, client, hour, limit):
+        with self._alone() as db:
+            db.execute("DELETE FROM offered WHERE hour < ?", [hour - 1])
+            db.execute("INSERT INTO offered VALUES (?, ?, 1) ON CONFLICT DO UPDATE SET times = times + 1",
+                       [client, hour])
+            [times] = db.execute("SELECT times FROM offered WHERE client = ? AND hour = ?", [client, hour]).fetchone()
+            if times > limit:
+                raise LimitReached("Too many name requests from your network. Please try again in an hour.")
+
+    def pair_used(self, pair):
+        with self._open() as db:
+            return db.execute("SELECT 1 FROM registration WHERE pair = ?", [pair]).fetchone() is not None
+
+    def reserve(self, name, pair, offer, client, day, per_client, per_day, in_total):
+        """Takes a place before any money is spent. Raises LimitReached if there is none."""
+        with self._alone() as db:
+            def count(where, *values):
+                return db.execute(f"SELECT COUNT(*) FROM registration WHERE {where}", values).fetchone()[0]
+
+            db.execute("UPDATE registration SET client = NULL WHERE day < ?", [day])
+            if count("offer = ?", offer):
+                raise LimitReached("This offer has already been used. Please ask for new names.")
+            if count("pair = ?", pair):
+                raise LimitReached("That name has just been taken. Please ask for new names.")
+            if count("client = ? AND day = ?", client, day) >= per_client:
+                raise LimitReached("Your network has had its free accounts for today. Please try again tomorrow.")
+            if count("day = ?", day) >= per_day:
+                raise LimitReached("Today's free accounts have all been given out. Please try again tomorrow.")
+            if count("1") >= in_total:
+                raise LimitReached("This faucet has given out all of its free accounts.")
+            db.execute("INSERT INTO registration (name, pair, offer, client, day, state) VALUES (?, ?, ?, ?, ?, 'started')",
+                       [name, pair, offer, client, day])
+
+    def settle(self, name, state, fee):
+        with self._alone() as db:
+            db.execute("UPDATE registration SET state = ?, fee = ? WHERE name = ?", [state, fee, name])
+
+    def release(self, name):
+        """Gives the place back. Only for a registration that certainly did not happen."""
+        with self._alone() as db:
+            db.execute("DELETE FROM registration WHERE name = ?", [name])
+
+    def summary(self):
+        with self._open() as db:
+            return {state: {"accounts": count, "fees": fees} for state, count, fees in
+                    db.execute("SELECT state, COUNT(*), SUM(fee) FROM registration GROUP BY state")}

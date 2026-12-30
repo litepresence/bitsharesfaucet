@@ -1,0 +1,59 @@
+"""Rebuilds the two word lists from the candidates below, dropping any that break the rules.
+
+Rules: 4 to 9 letters; no word in both lists; no finance, support or crypto brand words; and any two
+words in a list differ by at least two letters, so one typing slip never makes another valid word.
+"""
+from pathlib import Path
+
+FIRST = """acorn alder almond alpine amber apricot arctic aspen autumn azure balsam bamboo barley basil birch
+bramble breezy briar bright bronze cactus calm candle canvas caramel cedar cherry chestnut cinnamon citrus clay
+clover cobalt cocoa copper coral cotton crimson currant cypress dahlia daisy damson dapple dusky dusty early ebony
+elder ember emerald evening fennel fern flax flint floral foggy forest frosty garden garnet gentle ginger granite
+grassy green hazel heather hickory holly honey indigo ivory jade jasmine juniper kelp lavender leafy lemon lilac
+lily linden linen lively lotus mango maple marble marigold mellow melon merry misty morning mossy mulberry mustard
+myrtle nettle nutmeg oaken olive onyx opal orchard orchid paper parsley pastel peachy pebble pepper petal pine plum
+polar poplar poppy quartz quiet quince rainy reed rosy ruby russet rustic saffron sage sandy sapphire scarlet sesame
+shady sienna silent slate snowy sorrel spruce starry stony summer sunny sunset sycamore tawny teal thistle thyme
+timber topaz tulip turquoise umber vanilla velvet verdant violet walnut warm wheat wicker wild willow windy winter
+wisteria woolen yarrow yellow zinnia""".split()
+SECOND = """badger barn basin beacon bobcat boulder bridge brook butte cabin canal canoe canyon castle cavern chapel
+cliff cottage cove coyote crane creek cricket crossing curlew dale deer dell dolphin dune eagle egret estuary farm
+ferret field finch fjord fountain gannet gazelle geyser gibbon glade glen gorge grotto grouse grove gull hamlet
+harbor hare haven hawk hedge heron hill hollow ibex inlet island jetty kestrel kettle kitten knoll lagoon lake
+lantern lark lemur lynx llama magpie marmot marsh marten meadow mesa mill moose mountain newt oasis ocelot orca
+oriole osprey otter panda parrot pasture path pelican penguin pheasant pigeon plateau plover pond pony porch prairie
+puffin quail quarry rabbit ranch ravine reef ridge river robin sandpiper seal shore sparrow spring squirrel starling
+stork stream summit swallow swan tapir temple tern terrace thicket thrush toucan trail turtle valley village vineyard
+walrus warbler waterfall wharf windmill wombat woodland wren zebra""".split()
+# whole words that read as money, a service desk, or a coin or exchange brand
+AVOID = """bank cash coin gold silver mint vault trust safe wallet deposit support admin official exchange gateway
+binance huobi kraken gemini poloniex avalanche polygon ripple stellar cosmos luna terra raven waves ledger ocean
+aurora phoenix falcon comet glacier harmony delta apple amazon orange shell jaguar""".split()
+
+
+def distance(a, b):
+    row = list(range(len(b) + 1))
+    for i, x in enumerate(a, 1):
+        last, row[0] = row[0], i
+        for j, y in enumerate(b, 1):
+            last, row[j] = row[j], min(row[j] + 1, row[j - 1] + 1, last + (x != y))
+    return row[-1]
+
+
+def tidy(words, taken=()):
+    kept, dropped = [], []
+    for word in sorted(set(words)):
+        ok = 4 <= len(word) <= 9 and word not in AVOID and word not in taken
+        (kept if ok and all(distance(word, other) > 1 for other in kept) else dropped).append(word)
+    return kept, dropped
+
+
+if __name__ == "__main__":
+    folder = Path(__file__).parent.parent / "faucet"
+    first, dropped_first = tidy(FIRST)
+    second, dropped_second = tidy(SECOND, first)
+    note = "# Made by tools/build_words.py. Do not edit by hand.\n"
+    (folder / "words_first.txt").write_text(note + "\n".join(first) + "\n", "ascii")
+    (folder / "words_second.txt").write_text(note + "\n".join(second) + "\n", "ascii")
+    print(len(first), "x", len(second), "=", len(first) * len(second), "word pairs")
+    print("dropped:", *dropped_first, "|", *dropped_second)

@@ -1,0 +1,24 @@
+# Copy to config.toml. Never share config.toml, the key file or the database.
+
+# "preview" shows the transaction it would send and never signs or sends anything.
+# "live" creates real accounts and spends real BTS.
+mode = "preview"
+
+# Pays for the accounts. Must be a lifetime member. Use one that holds only a small balance.
+registrar = "your-registrar-account"
+nodes = ["https://api.bitshares.dev/rpc", "https://api.bts.mobi/rpc"]
+
+# Live mode only: a file holding the registrar's active private key and nothing else.
+# key_file = "registrar.key"
+
+# Spending limits. Leave accounts_in_total at 1 until the first real account is confirmed.
+max_fee = 10                       # BTS, for one account
+accounts_in_total = 1
+accounts_per_day = 25
+accounts_per_network_per_day = 2   # one IPv4 address, or one IPv6 /64
+offers_per_network_per_hour = 10
+offer_minutes = 30
+
+# Wallets allowed to use this faucet from a browser, and your own web server in front of it.
+wallet_origins = ["http://127.0.0.1:8097"]
+trusted_proxies = ["127.0.0.1"]
