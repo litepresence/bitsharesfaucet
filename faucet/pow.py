@@ -218,8 +218,8 @@ def verify_solution(
     solution is the dict from the registration request with 'cpu' and/or 'ram' keys.
     """
     if config.cpu_enabled():
-        cpu_challenge = pow_challenge.get("cpu", {})
-        cpu_challenge_hex = cpu_challenge.get("challenge")
+        cpu_challenge_data = pow_challenge.get("cpu", {})
+        cpu_challenge_hex = cpu_challenge_data.get("challenge")
         if not cpu_challenge_hex:
             return False
         cpu_sol = solution.get("cpu")
@@ -233,8 +233,8 @@ def verify_solution(
             return False
 
     if config.ram_enabled():
-        ram_challenge = pow_challenge.get("ram", {})
-        ram_challenge_hex = ram_challenge.get("challenge")
+        ram_challenge_data = pow_challenge.get("ram", {})
+        ram_challenge_hex = ram_challenge_data.get("challenge")
         if not ram_challenge_hex:
             return False
         ram_sol = solution.get("ram")
