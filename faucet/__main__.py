@@ -1,5 +1,6 @@
 """python3 -m faucet check   looks at the settings and the chain, changes nothing
 python3 -m faucet serve   runs the faucet for this computer only"""
+
 import argparse
 import logging
 import sys
@@ -16,8 +17,11 @@ class Server(ThreadingMixIn, WSGIServer):
 
 
 def main():
-    parser = argparse.ArgumentParser(prog="faucet", description=__doc__,
-                                     formatter_class=argparse.RawDescriptionHelpFormatter)
+    parser = argparse.ArgumentParser(
+        prog="faucet",
+        description=__doc__,
+        formatter_class=argparse.RawDescriptionHelpFormatter,
+    )
     parser.add_argument("command", choices=["check", "serve"])
     parser.add_argument("--config", default="config.toml")
     parser.add_argument("--port", type=int, default=8098)
@@ -31,12 +35,18 @@ def main():
     faucet = build(config)
     if options.command == "check":
         facts, problems = faucet.check()
-        for label, value in {"mode": config.mode, **facts, "so far": faucet.store.summary() or "no accounts"}.items():
+        for label, value in {
+            "mode": config.mode,
+            **facts,
+            "so far": faucet.store.summary() or "no accounts",
+        }.items():
             print(f"{label:<10}{value}")
         print("\n".join(f"PROBLEM   {problem}" for problem in problems) or "ready")
         sys.exit(bool(problems))
     with make_server("127.0.0.1", options.port, create_app(faucet), Server) as server:
-        print(f"{config.mode} faucet on http://127.0.0.1:{options.port}  (Ctrl+C stops it)")
+        print(
+            f"{config.mode} faucet on http://127.0.0.1:{options.port}  (Ctrl+C stops it)"
+        )
         try:
             server.serve_forever()
         except KeyboardInterrupt:

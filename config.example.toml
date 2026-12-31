@@ -16,9 +16,11 @@ max_fee = 10                       # BTS, for one account
 accounts_in_total = 1
 accounts_per_day = 25
 accounts_per_network_per_day = 2   # one IPv4 address, or one IPv6 /64
+accounts_per_network_per_hour = 5  # one IPv4 address, or one IPv6 /64
 offers_per_network_per_hour = 10
 offer_minutes = 30
 
 # Wallets allowed to use this faucet from a browser, and your own web server in front of it.
+# Strict origin binding: every /api/ request must carry an Origin header listed here.
 wallet_origins = ["http://127.0.0.1:8097"]
 trusted_proxies = ["127.0.0.1"]

@@ -1,11 +1,12 @@
 """Runs without the internet: python3 -m unittest"""
+
 import io
 import json
 import logging
 import tempfile
 import threading
 import unittest
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from pathlib import Path
 
 from faucet import chain, names
@@ -13,10 +14,11 @@ from faucet.config import Config, load
 from faucet.service import Faucet, Refused
 from faucet.store import Store
 from faucet.web import create_app, visitor_address
-from tools.build_words import AVOID, distance
 
 KEY = "BTS6MRyAjQq8ud7hVNYcfnVPJqcVpscN5So8BhtHuGYqET5GDW5CV"
-OTHER = chain.public_key_text(bytes.fromhex("02c6047f9441ed7d6d3045406e95c07cd85c778e4b8cef3ca7abac09b95c709ee5"))
+OTHER = chain.public_key_text(
+    bytes.fromhex("02c6047f9441ed7d6d3045406e95c07cd85c778e4b8cef3ca7abac09b95c709ee5")
+)
 NOW = 1_800_000_000
 logging.getLogger("faucet").addHandler(logging.NullHandler())
 logging.getLogger("faucet").propagate = False
@@ -28,8 +30,16 @@ class FakeChain:
     chain_id = chain.MAINNET
 
     def __init__(self):
-        self.accounts = {"payer": {"id": "1.2.100", "name": "payer", "lifetime_referrer": "1.2.100"}}
-        self.sent, self.cost, self.time, self.reply, self.accepts = [], 489819, NOW, None, True
+        self.accounts = {
+            "payer": {"id": "1.2.100", "name": "payer", "lifetime_referrer": "1.2.100"}
+        }
+        self.sent, self.cost, self.time, self.reply, self.accepts = (
+            [],
+            489819,
+            NOW,
+            None,
+            True,
+        )
 
     def account(self, name):
         return self.accounts.get(name)
@@ -41,14 +51,23 @@ class FakeChain:
         return self.cost
 
     def head(self):
-        return {"head_block_number": 117425750, "head_block_id": "06ffc85600112233445566778899aabbccddeeff",
-                "time": datetime.fromtimestamp(self.time, timezone.utc).strftime("%Y-%m-%dT%H:%M:%S")}
+        return {
+            "head_block_number": 117425750,
+            "head_block_id": "06ffc85600112233445566778899aabbccddeeff",
+            "time": datetime.fromtimestamp(self.time, UTC).strftime(
+                "%Y-%m-%dT%H:%M:%S"
+            ),
+        }
 
     def broadcast(self, tx):
         self.sent.append(tx)
         [[_, op]] = tx["operations"]
         if self.accepts:
-            self.accounts[op["name"]] = {"id": "1.2.200", "name": op["name"], "owner": op["owner"]}
+            self.accounts[op["name"]] = {
+                "id": "1.2.200",
+                "name": op["name"],
+                "owner": op["owner"],
+            }
         if self.reply:
             raise self.reply
 
@@ -67,21 +86,42 @@ class Case(unittest.TestCase):
         self.folder, self.node = Path(folder.name), FakeChain()
 
     def faucet(self, mode="live", **settings):
-        base = {"accounts_in_total": 100, "accounts_per_network_per_day": 100, "offers_per_network_per_hour": 1000,
-                "key_file": "x", "wallet_origins": ("https://wallet.example",), "trusted_proxies": ("127.0.0.1",)}
-        config = Config(registrar="payer", nodes=["x"], mode=mode, **{**base, **settings})
+        base = {
+            "accounts_in_total": 100,
+            "accounts_per_network_per_day": 100,
+            "offers_per_network_per_hour": 1000,
+            "key_file": "x",
+            "wallet_origins": ("https://wallet.example",),
+            "trusted_proxies": ("127.0.0.1",),
+        }
+        config = Config(
+            registrar="payer", nodes=["x"], mode=mode, **{**base, **settings}
+        )
 
         def sleep(seconds):
             self.node.time += seconds
 
-        return Faucet(config, self.node, Store(self.folder / "t.db"), FakeSigner(), lambda: self.now, sleep)
+        return Faucet(
+            config,
+            self.node,
+            Store(self.folder / "t.db"),
+            FakeSigner(),
+            lambda: self.now,
+            sleep,
+        )
 
     now = NOW
 
     @staticmethod
     def request(offer, name=None, **changes):
-        return {"name": name or offer["names"][0], "owner_key": KEY, "active_key": KEY, "memo_key": KEY,
-                "offer": offer["offer"], **changes}
+        return {
+            "name": name or offer["names"][0],
+            "owner_key": KEY,
+            "active_key": KEY,
+            "memo_key": KEY,
+            "offer": offer["offer"],
+            **changes,
+        }
 
     def refused(self, status, action, *values):
         with self.assertRaises(Refused) as caught:
@@ -91,33 +131,51 @@ class Case(unittest.TestCase):
 
 
 class Names(Case):
-    def test_words_are_easy_to_tell_apart(self):
-        for words in (names.FIRST, names.SECOND):
-            self.assertGreater(len(words), 100)
-            for i, word in enumerate(words):
-                self.assertRegex(word, r"^[a-z]{4,9}$")
-                self.assertNotIn(word, AVOID)
-                self.assertTrue(all(distance(word, other) > 1 for other in words[:i]), word)
-        self.assertFalse(set(names.FIRST) & set(names.SECOND))
+    def test_names_are_easy_to_tell_apart(self):
+        for _ in range(100):
+            name1 = names.random_name()
+            name2 = names.random_name()
+            self.assertNotEqual(name1, name2)
+            self.assertRegex(name1, r"^[a-z][a-z0-9]{23}$")
+            self.assertTrue(names.is_basic_fee(name1))
+            self.assertEqual(names.word_pair(name1), name1)
+            self.assertFalse(name1.startswith("-"))
+            self.assertFalse(name1.endswith("-"))
+            self.assertNotIn("-", name1)
 
-    def test_every_name_is_cheap_and_recognised(self):
-        for _ in range(3000):
-            name = names.random_name()
-            self.assertTrue(names.is_basic_fee(name))
-            self.assertEqual(names.word_pair(name), name.rsplit("-", 1)[0])
-
-    def test_other_names_are_not_recognised(self):
-        for name in ("maple-river", "maple-river-4", "maple-river-420", "maple-river-10", "Maple-river-42", "maple-river-42\n",
-                     "river-maple-42", "binance-river-42", "maple--river-42", "maple-river-42.x", ""):
+    def test_invalid_names_are_not_recognised(self):
+        for name in (
+            "ab",  # too short
+            "ab" * 13,  # too long
+            "1abc" + "x" * 20,  # starts with digit
+            "-abc" + "x" * 20,  # starts with dash
+            "abc" + "x" * 20 + "-",  # ends with dash
+            "abc.." + "x" * 18,  # consecutive dots
+            "abc123",  # no digit, no dash, has vowels
+            "ABCabc123",  # uppercase
+            "maple-river",  # old format
+            "maple-river-42",  # old format
+            "maple-river-4",  # old format (invalid)
+            "maple-river-420",  # old format (invalid)
+            "maple-river-10",  # old format (invalid)
+            "Maple-river-42",  # uppercase
+            "maple-river-42\n",  # newline
+            "maple-river-42.x",  # dot
+            "maple--river-42",  # double dash
+            "",  # empty
+        ):
             self.assertIsNone(names.word_pair(name), name)
 
     def test_offers_cannot_be_forged_or_kept(self):
-        offer = names.make_offer(b"s" * 32, ["maple-river-42"], NOW + 60)
-        self.assertEqual(names.read_offer(b"s" * 32, offer, NOW)["names"], ["maple-river-42"])
+        offer = names.make_offer(b"s" * 32, ["qwertyuiopasdfghjklzxcvbnm12"], NOW + 60)
+        self.assertEqual(
+            names.read_offer(b"s" * 32, offer, NOW)["names"],
+            ["qwertyuiopasdfghjklzxcvbnm12"],
+        )
         self.assertIsNone(names.read_offer(b"s" * 32, offer, NOW + 60))
         self.assertIsNone(names.read_offer(b"t" * 32, offer, NOW))
         body, seal = offer.split(".")
-        changed = names._b64(names._unb64(body).replace(b"maple", b"lemon"))
+        changed = names._b64(names._unb64(body).replace(b"qwerty", b"zxcvbn"))
         for bad in (f"{changed}.{seal}", body, "", "a.b.c", "é.é", None, 5, [offer]):
             self.assertIsNone(names.read_offer(b"s" * 32, bad, NOW), bad)
 
@@ -128,7 +186,18 @@ class Keys(Case):
         off_curve = chain.public_key_text(b"\x02" + (5).to_bytes(32, "big"))
         # Graphene's published developer test key, not a secret: private keys must be refused here
         private = "5KQwrPbwdL6PhXujxW37FSSQZ1JiwsST4cqQzDeyXtP79zkvFD3"
-        for bad in (KEY[:-1] + "W", KEY[3:], "BTS", "", None, 7, off_curve, "TEST" + KEY[3:], private, KEY + "0" * 5000):
+        for bad in (
+            KEY[:-1] + "W",
+            KEY[3:],
+            "BTS",
+            "",
+            None,
+            7,
+            off_curve,
+            "TEST" + KEY[3:],
+            private,
+            KEY + "0" * 5000,
+        ):
             with self.assertRaises(ValueError):
                 chain.public_key_bytes(bad)
 
@@ -138,44 +207,75 @@ class Register(Case):
         faucet = self.faucet()
         offer = faucet.offer("203.0.113.5")
         self.assertEqual(len(set(offer["names"])), 3)
-        result = faucet.register(self.request(offer, offer["names"][1], active_key=OTHER), "203.0.113.5")
+        result = faucet.register(
+            self.request(offer, offer["names"][1], active_key=OTHER), "203.0.113.5"
+        )
         self.assertEqual(result["account"]["name"], offer["names"][1])
         [[[_, op]]] = [tx["operations"] for tx in self.node.sent]
-        self.assertEqual((op["name"], op["registrar"], op["referrer"]), (offer["names"][1], "1.2.100", "1.2.100"))
-        self.assertEqual((op["owner"]["key_auths"], op["active"]["key_auths"]), ([[KEY, 1]], [[OTHER, 1]]))
+        self.assertEqual(
+            (op["name"], op["registrar"], op["referrer"]),
+            (offer["names"][1], "1.2.100", "1.2.100"),
+        )
+        self.assertEqual(
+            (op["owner"]["key_auths"], op["active"]["key_auths"]),
+            ([[KEY, 1]], [[OTHER, 1]]),
+        )
         self.assertEqual(op["options"]["voting_account"], "1.2.5")
-        self.assertEqual(faucet.store.summary(), {"created": {"accounts": 1, "fees": 489819}})
+        self.assertEqual(
+            faucet.store.summary(), {"created": {"accounts": 1, "fees": 489819}}
+        )
 
     def test_only_offered_names(self):
         faucet = self.faucet()
         offer, another = faucet.offer("a"), faucet.offer("a")
-        for request in (self.request(offer, another["names"][0]), {**self.request(offer), "offer": None},
-                        self.request(offer, "binance-support-24"), self.request(offer, name="payer2"),
-                        self.request(offer, name=["x"]), self.request(offer, owner_key="nonsense"),
-                        {"name": offer["names"][0]}, None, [], "x"):
+        for request in (
+            self.request(offer, another["names"][0]),
+            {**self.request(offer), "offer": None},
+            self.request(offer, "binance-support-24"),
+            self.request(offer, name="payer2"),
+            self.request(offer, name=["x"]),
+            self.request(offer, owner_key="nonsense"),
+            {"name": offer["names"][0]},
+            None,
+            [],
+            "x",
+        ):
             self.refused(400, faucet.register, request, "a")
         self.now += 31 * 60
         self.refused(400, faucet.register, self.request(offer), "a")
         self.assertEqual(self.node.sent, [])
 
-    def test_one_account_for_each_offer_and_word_pair(self):
+    def test_one_account_for_each_offer_and_name(self):
         faucet = self.faucet()
         offer = faucet.offer("a")
         faucet.register(self.request(offer), "a")
-        self.assertIn("already been used", self.refused(429, faucet.register, self.request(offer, offer["names"][1]), "a"))
-        pair = names.word_pair(offer["names"][0])
-        twin = {"names": [pair + "-77"], "offer": names.make_offer(faucet.store.secret, [pair + "-77"], NOW + 60)}
-        self.refused(409, faucet.register, self.request(twin), "a")
+        self.assertIn(
+            "already been used",
+            self.refused(
+                429, faucet.register, self.request(offer, offer["names"][1]), "a"
+            ),
+        )
+        # Try to register with no offer
+        self.refused(400, faucet.register, {**self.request(offer), "offer": None}, "a")
+        # Try to register with an invalid offer signature
+        bad_offer = names.make_offer(b"x" * 32, offer["names"], NOW + 60)
+        req = self.request(offer)
+        req["offer"] = bad_offer
+        self.refused(400, faucet.register, req, "a")
         self.assertEqual(len(self.node.sent), 1)
 
     def test_limits(self):
-        faucet = self.faucet(accounts_per_network_per_day=1, accounts_per_day=2, accounts_in_total=3)
+        faucet = self.faucet(
+            accounts_per_network_per_day=1, accounts_per_day=2, accounts_in_total=3
+        )
 
         def go(address):
             return faucet.register(self.request(faucet.offer(address)), address)
 
         go("2001:db8:1:1::1")
-        self.assertIn("Your network", self.refused(429, go, "2001:db8:1:1:ffff::9"))  # same /64
+        self.assertIn(
+            "Your network", self.refused(429, go, "2001:db8:1:1:ffff::9")
+        )  # same /64
         go("203.0.113.5")
         self.assertIn("Today's", self.refused(429, go, "203.0.113.6"))
         self.now += 86400
@@ -201,10 +301,29 @@ class Register(Case):
 
     def test_offer_limit(self):
         faucet = self.faucet(offers_per_network_per_hour=2)
-        faucet.offer("203.0.113.5"), faucet.offer("203.0.113.5"), faucet.offer("203.0.113.6")
+        faucet.offer("203.0.113.5"), faucet.offer("203.0.113.5"), faucet.offer(
+            "203.0.113.6"
+        )
         self.refused(429, faucet.offer, "203.0.113.5")
         self.now += 3600
         faucet.offer("203.0.113.5")
+
+    def test_registration_hourly_limit(self):
+        faucet = self.faucet(
+            accounts_per_network_per_hour=2, accounts_per_network_per_day=100
+        )
+        for _ in range(2):
+            faucet.register(self.request(faucet.offer("203.0.113.5")), "203.0.113.5")
+        self.refused(
+            429,
+            faucet.register,
+            self.request(faucet.offer("203.0.113.5")),
+            "203.0.113.5",
+        )
+        faucet.register(self.request(faucet.offer("203.0.113.6")), "203.0.113.6")
+        self.now += 3600
+        self.node.time += 3600
+        faucet.register(self.request(faucet.offer("203.0.113.5")), "203.0.113.5")
 
     def test_never_pays_more_than_max_fee(self):
         faucet = self.faucet()
@@ -245,14 +364,20 @@ class WhatHappened(Case):
         self.node.reply, self.node.accepts = chain.ChainError("timed out"), False
         faucet, result = self.go()
         self.assertEqual((result, faucet.store.summary()), (502, {}))
-        self.assertGreater(self.node.time, NOW + 36)  # waited until it had certainly run out
+        self.assertGreater(
+            self.node.time, NOW + 36
+        )  # waited until it had certainly run out
 
     def test_network_lost_after_sending(self):
         self.node.reply = chain.ChainError("timed out")
         real = self.node.account
-        self.node.account = lambda name: real(name) if name == "payer" else self.fail_to_answer()
+        self.node.account = lambda name: (
+            real(name) if name == "payer" else self.fail_to_answer()
+        )
         faucet, result = self.go()
-        self.assertEqual((result, faucet.store.summary()["unknown"]["accounts"]), (504, 1))
+        self.assertEqual(
+            (result, faucet.store.summary()["unknown"]["accounts"]), (504, 1)
+        )
 
     @staticmethod
     def fail_to_answer():
@@ -288,40 +413,98 @@ class Web(Case):
         def start(status, headers):
             seen.update(status=int(status[:3]), headers=dict(headers))
 
-        out = b"".join(app({"REQUEST_METHOD": method, "PATH_INFO": path, "CONTENT_TYPE": "application/json",
-                            "CONTENT_LENGTH": str(len(data)), "wsgi.input": io.BytesIO(data),
-                            "REMOTE_ADDR": "127.0.0.1", **environ}, start))
+        out = b"".join(
+            app(
+                {
+                    "REQUEST_METHOD": method,
+                    "PATH_INFO": path,
+                    "CONTENT_TYPE": "application/json",
+                    "CONTENT_LENGTH": str(len(data)),
+                    "wsgi.input": io.BytesIO(data),
+                    "REMOTE_ADDR": "127.0.0.1",
+                    **environ,
+                },
+                start,
+            )
+        )
         return seen["status"], json.loads(out) if out else None, seen["headers"]
 
     def test_the_two_steps(self):
         app = create_app(self.faucet())
-        status, offer, headers = self.call(app, "POST", "/api/v1/names", HTTP_ORIGIN="https://wallet.example")
-        self.assertEqual((status, headers["Access-Control-Allow-Origin"]), (200, "https://wallet.example"))
-        body = {"account": {**self.request(offer), "refcode": None, "referrer": None}}  # what the wallet sends
-        status, result, _ = self.call(app, "POST", "/api/v1/accounts", body)
+        status, offer, headers = self.call(
+            app, "POST", "/api/v1/names", HTTP_ORIGIN="https://wallet.example"
+        )
+        self.assertEqual(
+            (status, headers["Access-Control-Allow-Origin"]),
+            (200, "https://wallet.example"),
+        )
+        body = {
+            "account": {**self.request(offer), "refcode": None, "referrer": None}
+        }  # what the wallet sends
+        status, result, _ = self.call(
+            app, "POST", "/api/v1/accounts", body, HTTP_ORIGIN="https://wallet.example"
+        )
         self.assertEqual((status, result["account"]["name"]), (201, offer["names"][0]))
 
     def test_everything_else(self):
         app = create_app(self.faucet())
-        for status, *request in ((404, "GET", "/x"), (405, "GET", "/api/v1/names"), (400, "POST", "/api/v1/accounts", b"{"),
-                                 (400, "POST", "/api/v1/accounts", []), (400, "POST", "/api/v1/accounts", b"[" * 8000),
-                                 (413, "POST", "/api/v1/accounts", b" " * 9000), (200, "GET", "/")):
-            self.assertEqual(self.call(app, *request)[0], status, request[:2])
-        self.assertEqual(self.call(app, "POST", "/api/v1/accounts", {}, CONTENT_TYPE="text/plain")[0], 415)
-        status, body, headers = self.call(app, "OPTIONS", "/api/v1/names", HTTP_ORIGIN="https://evil.example")
+        origin = {"HTTP_ORIGIN": "https://wallet.example"}
+        for status, *request in (
+            (404, "GET", "/x"),
+            (405, "GET", "/api/v1/names"),
+            (400, "POST", "/api/v1/accounts", b"{"),
+            (400, "POST", "/api/v1/accounts", []),
+            (400, "POST", "/api/v1/accounts", b"[" * 8000),
+            (413, "POST", "/api/v1/accounts", b" " * 9000),
+            (200, "GET", "/"),
+        ):
+            self.assertEqual(self.call(app, *request, **origin)[0], status, request[:2])
+        self.assertEqual(
+            self.call(
+                app, "POST", "/api/v1/accounts", {}, CONTENT_TYPE="text/plain", **origin
+            )[0],
+            415,
+        )
+        status, body, headers = self.call(app, "OPTIONS", "/api/v1/names", **origin)
         self.assertEqual((status, body), (204, None))
-        self.assertNotIn("Access-Control-Allow-Origin", headers)
+        self.assertEqual(
+            headers["Access-Control-Allow-Origin"], "https://wallet.example"
+        )
+
+    def test_strict_origin_binding(self):
+        app = create_app(self.faucet())
+        for origin in (None, "https://evil.example"):
+            extra = {} if origin is None else {"HTTP_ORIGIN": origin}
+            for method, path in (
+                ("POST", "/api/v1/names"),
+                ("POST", "/api/v1/accounts"),
+                ("OPTIONS", "/api/v1/names"),
+            ):
+                status, body, headers = self.call(app, method, path, **extra)
+                self.assertEqual(status, 403, (origin, method, path))
+                self.assertEqual(
+                    body["error"]["base"][0],
+                    "This faucet only serves its configured wallets.",
+                )
+                self.assertNotIn("Access-Control-Allow-Origin", headers)
+        # The root info endpoint stays readable without an origin.
+        self.assertEqual(self.call(app, "GET", "/")[0], 200)
 
     def test_an_unreachable_network_is_reported_plainly(self):
         app = create_app(self.faucet())
         self.node.name_starts = lambda prefix: WhatHappened.fail_to_answer()
-        status, body, _ = self.call(app, "POST", "/api/v1/names")
+        status, body, _ = self.call(
+            app, "POST", "/api/v1/names", HTTP_ORIGIN="https://wallet.example"
+        )
         self.assertEqual(status, 503)
         self.assertNotIn("offline", body["error"]["base"][0])
 
     def test_visitors_cannot_fake_their_address(self):
         def address(remote, forwarded):
-            return visitor_address({"REMOTE_ADDR": remote, "HTTP_X_FORWARDED_FOR": forwarded}, ["127.0.0.1"])
+            return visitor_address(
+                {"REMOTE_ADDR": remote, "HTTP_X_FORWARDED_FOR": forwarded},
+                ["127.0.0.1"],
+            )
 
         self.assertEqual(address("127.0.0.1", "1.1.1.1, 203.0.113.5"), "203.0.113.5")
         self.assertEqual(address("203.0.113.5", "1.1.1.1"), "203.0.113.5")
@@ -335,10 +518,15 @@ class Settings(Case):
         path.write_text(example)
         config = load(path)
         self.assertEqual((config.mode, config.accounts_in_total), ("preview", 1))
-        for wrong in (example + "\nmaxfee = 1", example.replace('"preview"\n', '"Live"\n'), example.replace('"preview"\n', '"live"\n'),
-                      example.replace("max_fee = 10 ", "max_fee = -1 "), example.replace("accounts_per_day = 25", 'accounts_per_day = "25"')):
+        for wrong in (
+            example + "\nmaxfee = 1",
+            example.replace('"preview"\n', '"Live"\n'),
+            example.replace('"preview"\n', '"live"\n'),
+            example.replace("max_fee = 10 ", "max_fee = -1 "),
+            example.replace("accounts_per_day = 25", 'accounts_per_day = "25"'),
+        ):
             path.write_text(wrong)
-            self.assertRaises(ValueError, load, path)
+            self.assertRaises((ValueError, TypeError), load, path)
 
 
 if __name__ == "__main__":

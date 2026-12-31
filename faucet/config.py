@@ -1,4 +1,5 @@
 """Reads config.toml. A misspelt or missing setting stops the faucet instead of being guessed."""
+
 import tomllib
 from dataclasses import dataclass, fields
 from pathlib import Path
@@ -20,6 +21,7 @@ class Config:
     accounts_in_total: int = 1
     accounts_per_day: int = 25
     accounts_per_network_per_day: int = 2
+    accounts_per_network_per_hour: int = 5
     offers_per_network_per_hour: int = 10
     offer_minutes: int = 30
     wallet_origins: tuple = ()
@@ -28,9 +30,13 @@ class Config:
     def __post_init__(self):
         for field in fields(self):
             value, kind = getattr(self, field.name), field.type
-            wanted = (int, float) if kind is float else (list, tuple) if kind in (list, tuple) else kind
+            wanted = (
+                (int, float)
+                if kind is float
+                else (list, tuple) if kind in (list, tuple) else kind
+            )
             if not isinstance(value, wanted) or isinstance(value, bool):
-                raise ValueError(f"{field.name} has the wrong kind of value")
+                raise TypeError(f"{field.name} has the wrong kind of value")
             if kind in (int, float) and value < 0:
                 raise ValueError(f"{field.name} cannot be negative")
         if self.mode not in ("preview", "live"):
@@ -49,7 +55,10 @@ def load(path):
     unknown = set(settings) - {field.name for field in fields(Config)}
     if unknown:
         raise ValueError("unknown settings: " + ", ".join(sorted(unknown)))
-    for name in ("database", "key_file"):  # relative to the settings file, wherever we are started from
+    for name in (
+        "database",
+        "key_file",
+    ):  # relative to the settings file, wherever we are started from
         if settings.get(name):
             settings[name] = str(path.parent / Path(settings[name]).expanduser())
     settings.setdefault("database", str(path.parent / "faucet.db"))
