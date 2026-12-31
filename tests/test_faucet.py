@@ -557,6 +557,277 @@ class Settings(Case):
             path.write_text(wrong)
             self.assertRaises((ValueError, TypeError), load, path)
 
+    def test_pow_cpu_config(self):
+        example = (Path(__file__).parent.parent / "config.example.toml").read_text()
+        path = self.folder / "config.toml"
+        for val in ("0", "1", "20", "32"):
+            text = example.replace("pow_cpu = 0", f"pow_cpu = {val}")
+            path.write_text(text)
+            config = load(path)
+            self.assertEqual(config.pow_cpu, int(val))
+        # Invalid values
+        for val in ("-1", "33", '"high"'):
+            text = example.replace("pow_cpu = 0", f"pow_cpu = {val}")
+            path.write_text(text)
+            self.assertRaises((ValueError, TypeError), load, path)
+
+    def test_pow_ram_config(self):
+        example = (Path(__file__).parent.parent / "config.example.toml").read_text()
+        path = self.folder / "config.toml"
+        for val in ("0", "1024", "1048576"):
+            text = example.replace("pow_ram_kib = 0", f"pow_ram_kib = {val}")
+            path.write_text(text)
+            config = load(path)
+            self.assertEqual(config.pow_ram_kib, int(val))
+        for val in ("-1", "1048577", '"lots"'):
+            text = example.replace("pow_ram_kib = 0", f"pow_ram_kib = {val}")
+            path.write_text(text)
+            self.assertRaises((ValueError, TypeError), load, path)
+
+    def test_pow_ram_iterations_config(self):
+        example = (Path(__file__).parent.parent / "config.example.toml").read_text()
+        path = self.folder / "config.toml"
+        for val in ("1", "10", "100"):
+            text = example.replace(
+                "pow_ram_iterations = 1", f"pow_ram_iterations = {val}"
+            )
+            path.write_text(text)
+            config = load(path)
+            self.assertEqual(config.pow_ram_iterations, int(val))
+        for val in ("0", "101", '"many"'):
+            text = example.replace(
+                "pow_ram_iterations = 1", f"pow_ram_iterations = {val}"
+            )
+            path.write_text(text)
+            self.assertRaises((ValueError, TypeError), load, path)
+
+
+class Pow(Case):
+    def test_cpu_pow_challenge_and_verify(self):
+        from faucet import pow as pow_module
+
+        secret = b"s" * 32
+        client_id = "test-client-123"
+        difficulty = 16  # low for fast test
+
+        challenge_bytes = pow_module.cpu_challenge(secret, client_id, difficulty)
+        self.assertTrue(challenge_bytes.startswith(pow_module.CPU_PREFIX))
+
+        # Find a valid solution
+        solution = None
+        for nonce in range(1000000):
+            if pow_module.cpu_verify(secret, client_id, challenge_bytes, nonce):
+                solution = nonce
+                break
+        self.assertIsNotNone(solution, "Should find a solution")
+
+        # Verify the solution works
+        self.assertTrue(
+            pow_module.cpu_verify(secret, client_id, challenge_bytes, solution)
+        )
+
+        # Wrong solution should fail
+        self.assertFalse(
+            pow_module.cpu_verify(secret, client_id, challenge_bytes, solution + 1)
+        )
+
+        # Wrong client should fail
+        self.assertFalse(
+            pow_module.cpu_verify(secret, "other-client", challenge_bytes, solution)
+        )
+
+    def test_ram_pow_challenge_and_verify(self):
+        from faucet import pow as pow_module
+
+        secret = b"s" * 32
+        client_id = "test-client-123"
+        memory_kib = 64  # small for fast test
+        iterations = 1
+
+        challenge_bytes = pow_module.ram_challenge(
+            secret, client_id, memory_kib, iterations
+        )
+        self.assertTrue(challenge_bytes.startswith(pow_module.RAM_PREFIX))
+
+        # Compute the correct proof - need to extract core (skip prefix)
+        prefix_len = len(pow_module.RAM_PREFIX)
+        core = challenge_bytes[prefix_len:]
+        proof = pow_module._ram_compute(core, memory_kib, iterations)
+        self.assertEqual(len(proof), 32)
+
+        # Verify the solution works
+        self.assertTrue(
+            pow_module.ram_verify(secret, client_id, challenge_bytes, proof)
+        )
+
+        # Wrong proof should fail
+        bad_proof = bytes(x ^ 1 for x in proof)
+        self.assertFalse(
+            pow_module.ram_verify(secret, client_id, challenge_bytes, bad_proof)
+        )
+
+        # Wrong client should fail
+        self.assertFalse(
+            pow_module.ram_verify(secret, "other-client", challenge_bytes, proof)
+        )
+
+    def test_pow_config_enabled(self):
+        from faucet import pow as pow_module
+
+        config = pow_module.PowConfig(cpu_difficulty=0, ram_memory_kib=0)
+        self.assertFalse(config.any_enabled())
+
+        config = pow_module.PowConfig(cpu_difficulty=20, ram_memory_kib=0)
+        self.assertTrue(config.any_enabled())
+        self.assertTrue(config.cpu_enabled())
+        self.assertFalse(config.ram_enabled())
+
+        config = pow_module.PowConfig(cpu_difficulty=0, ram_memory_kib=1024)
+        self.assertTrue(config.any_enabled())
+        self.assertFalse(config.cpu_enabled())
+        self.assertTrue(config.ram_enabled())
+
+    def test_make_challenge(self):
+        from faucet import pow as pow_module
+
+        secret = b"s" * 32
+        client_id = "test-client-123"
+
+        # Both disabled
+        config = pow_module.PowConfig(cpu_difficulty=0, ram_memory_kib=0)
+        challenge = pow_module.make_challenge(config, secret, client_id)
+        self.assertIsNone(challenge)
+
+        # CPU only
+        config = pow_module.PowConfig(cpu_difficulty=16, ram_memory_kib=0)
+        challenge = pow_module.make_challenge(config, secret, client_id)
+        self.assertIsNotNone(challenge)
+        self.assertIn("cpu", challenge)
+        self.assertEqual(challenge["cpu"]["difficulty"], 16)
+
+        # RAM only
+        config = pow_module.PowConfig(cpu_difficulty=0, ram_memory_kib=64)
+        challenge = pow_module.make_challenge(config, secret, client_id)
+        self.assertIsNotNone(challenge)
+        self.assertIn("ram", challenge)
+        self.assertEqual(challenge["ram"]["memory_kib"], 64)
+
+        # Both
+        config = pow_module.PowConfig(cpu_difficulty=16, ram_memory_kib=64)
+        challenge = pow_module.make_challenge(config, secret, client_id)
+        self.assertIsNotNone(challenge)
+        self.assertIn("cpu", challenge)
+        self.assertIn("ram", challenge)
+
+    def test_verify_solution(self):
+        from faucet import pow as pow_module
+
+        secret = b"s" * 32
+        client_id = "test-client-123"
+
+        # CPU only
+        config = pow_module.PowConfig(cpu_difficulty=16, ram_memory_kib=0)
+        challenge = pow_module.make_challenge(config, secret, client_id)
+        # Find solution
+        for nonce in range(1000000):
+            if pow_module.cpu_verify(
+                secret, client_id, bytes.fromhex(challenge["cpu"]["challenge"]), nonce
+            ):
+                solution = {"cpu": nonce}
+                break
+        self.assertTrue(
+            pow_module.verify_solution(config, secret, client_id, challenge, solution)
+        )
+
+        # RAM only
+        config = pow_module.PowConfig(cpu_difficulty=0, ram_memory_kib=64)
+        challenge = pow_module.make_challenge(config, secret, client_id)
+        prefix_len = len(pow_module.RAM_PREFIX)
+        core = bytes.fromhex(challenge["ram"]["challenge"])[prefix_len:]
+        proof = pow_module._ram_compute(core, 64, 1)
+        solution = {"ram": proof.hex()}
+        self.assertTrue(
+            pow_module.verify_solution(config, secret, client_id, challenge, solution)
+        )
+
+    def test_faucet_cpu_pow_integration(self):
+        """Test CPU PoW through the full faucet flow."""
+        from faucet import pow as pow_module
+
+        faucet = self.faucet(pow_cpu=16, pow_ram_kib=0)
+        offer = faucet.offer("203.0.113.5")
+        self.assertIn("pow", offer)
+        self.assertIn("cpu", offer["pow"])
+
+        # Find a valid CPU solution
+        challenge_hex = offer["pow"]["cpu"]["challenge"]
+        # The faucet uses _client(address, hour) where hour = now // 3600
+        hour = int(self.now // 3600)
+        client_id = faucet._client("203.0.113.5", hour)
+
+        solution = None
+        for nonce in range(500000):
+            if pow_module.cpu_verify(
+                faucet.store.secret, client_id, bytes.fromhex(challenge_hex), nonce
+            ):
+                solution = nonce
+                break
+        self.assertIsNotNone(solution)
+
+        # Register with the solution
+        request = self.request(offer)
+        request["pow"] = {"cpu": solution}
+        result = faucet.register(request, "203.0.113.5")
+        self.assertIn("account", result)
+
+    def test_faucet_ram_pow_integration(self):
+        """Test RAM PoW through the full faucet flow."""
+        from faucet import pow as pow_module
+
+        faucet = self.faucet(pow_cpu=0, pow_ram_kib=64, pow_ram_iterations=1)
+        offer = faucet.offer("203.0.113.5")
+        self.assertIn("pow", offer)
+        self.assertIn("ram", offer["pow"])
+
+        challenge_hex = offer["pow"]["ram"]["challenge"]
+        hour = int(self.now // 3600)
+        faucet._client("203.0.113.5", hour)  # advance store state
+
+        # Compute proof - extract core (skip prefix)
+        prefix_len = len(pow_module.RAM_PREFIX)
+        core = bytes.fromhex(challenge_hex)[prefix_len:]
+        proof = pow_module._ram_compute(core, 64, 1)
+        request = self.request(offer)
+        request["pow"] = {"ram": proof.hex()}
+        result = faucet.register(request, "203.0.113.5")
+        self.assertIn("account", result)
+
+    def test_faucet_rejects_invalid_pow(self):
+        """Test that faucet rejects invalid PoW solutions."""
+        faucet = self.faucet(pow_cpu=16, pow_ram_kib=0)
+        offer = faucet.offer("203.0.113.5")
+
+        # Try with wrong solution
+        request = self.request(offer)
+        request["pow"] = {"cpu": 12345}  # invalid
+        self.assertIn(
+            "Invalid Proof of Work",
+            self.refused(400, faucet.register, request, "203.0.113.5"),
+        )
+
+    def test_faucet_requires_pow_when_enabled(self):
+        """Test that faucet requires PoW when enabled."""
+        faucet = self.faucet(pow_cpu=16, pow_ram_kib=0)
+        offer = faucet.offer("203.0.113.5")
+
+        # Try without PoW solution
+        request = self.request(offer)
+        # Don't include pow field
+        self.assertIn(
+            "Proof of Work solution required",
+            self.refused(400, faucet.register, request, "203.0.113.5"),
+        )
+
 
 if __name__ == "__main__":
     unittest.main()

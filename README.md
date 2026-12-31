@@ -106,7 +106,48 @@ A live faucet refuses to start if the key doesn't match, the registrar isn't a l
 - Someone with many IP addresses can use up the day's free accounts. That costs you at most `accounts_per_day` fees.
 - People who share an address, such as on mobile networks, share its limit.
 - The faucet doesn't sell names.
-- There is no proof-of-work, captcha, or invite-code gate yet; nginx rate limiting and the per-network caps are the only bot controls.
+
+## Proof of Work (optional)
+
+Two optional Proof-of-Work challenges can be enabled in `config.toml` to raise the cost of automated requests. Both default to 0 (disabled).
+
+| Setting | Description | Recommended |
+|---------|-------------|-------------|
+| `pow_cpu` | Hashcash-style CPU work. Number of leading zero bits required in SHA256(challenge + nonce). Each bit doubles the work. `20` ≈ 1 million hashes. | `0` (off) or `18-22` |
+| `pow_ram_kib` | Memory-hard work. Memory in KiB to allocate and process. `1024` = 1 MiB. | `0` (off) or `512-2048` |
+| `pow_ram_iterations` | Passes over the memory buffer. More iterations = more CPU time for same memory. | `1-4` |
+
+When enabled, the `/api/v1/names` response includes a `pow` object with the challenge(s). The wallet must solve it and include the solution in the `/api/v1/accounts` request under the `pow` key.
+
+Example `pow_cpu = 20` response:
+```json
+{
+  "names": ["v4g0w5fqojx1b25t2p3mnr6h", ...],
+  "offer": "...",
+  "expires": 1798640000,
+  "pow": {
+    "cpu": {"challenge": "cG93OmNwdT...", "difficulty": 20}
+  }
+}
+```
+
+Example registration request with solution:
+```json
+{
+  "account": {
+    "name": "v4g0w5fqojx1b25t2p3mnr6h",
+    "owner_key": "BTS...",
+    "active_key": "BTS...",
+    "memo_key": "BTS...",
+    "offer": "...",
+    "pow": {"cpu": 123456789}
+  }
+}
+```
+
+For RAM PoW the solution is a hex-encoded proof: `"pow": {"ram": "a1b2c3..."}`.
+
+Both challenges are bound to the visitor's network (same `/32` or `/64` as the rate limits) and expire after 1 hour.
 
 ## Files
 
@@ -118,6 +159,7 @@ A live faucet refuses to start if the key doesn't match, the registrar isn't a l
 | `faucet/signer.py` | Signs; only loaded in live mode |
 | `faucet/store.py` | Limits and records, in one SQLite file |
 | `faucet/web.py` | The web requests and origin binding |
+| `faucet/pow.py` | Proof of Work: CPU (hashcash) and RAM (memory-hard) |
 | `faucet/words_first.txt` | First word list (wordlist scheme) |
 | `faucet/words_second.txt` | Second word list (wordlist scheme) |
 | `tools/build_words.py` | Rebuilds the word lists |

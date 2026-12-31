@@ -126,10 +126,12 @@ def _unb64(text):
     return base64.urlsafe_b64decode(text + "=" * (-len(text) % 4))
 
 
-def make_offer(secret, names, expires):
-    body = json.dumps(
-        {"id": secrets.token_hex(8), "names": names, "expires": int(expires)}
-    ).encode()
+def make_offer(secret, names, expires, pow_challenge=None):
+    """Create a signed offer. pow_challenge is optional dict with 'cpu' and/or 'ram' keys."""
+    payload = {"id": secrets.token_hex(8), "names": names, "expires": int(expires)}
+    if pow_challenge:
+        payload["pow"] = pow_challenge
+    body = json.dumps(payload).encode()
     return _b64(body) + "." + _b64(_seal(secret, body))
 
 

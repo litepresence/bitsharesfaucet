@@ -8,6 +8,7 @@ import time
 from datetime import timedelta
 
 from . import chain, names
+from . import pow as pow_module
 from .store import LimitReached
 
 log = logging.getLogger("faucet")
@@ -53,8 +54,28 @@ class Faucet:
             if len(found) == 3:
                 expires = now + self.config.offer_minutes * 60
                 choice = list(found.values())
-                return {"names": choice, "expires_in": self.config.offer_minutes * 60,
-                        "offer": names.make_offer(self.store.secret, choice, expires)}
+                # Generate PoW challenge if enabled
+                pow_config = pow_module.PowConfig(
+                    cpu_difficulty=self.config.pow_cpu,
+                    ram_memory_kib=self.config.pow_ram_kib,
+                    ram_iterations=self.config.pow_ram_iterations,
+                )
+                client_id = self._client(address, int(now // 3600))
+                pow_challenge = pow_module.make_challenge(
+                    pow_config, self.store.secret, client_id
+                )
+
+                offer = names.make_offer(
+                    self.store.secret, choice, expires, pow_challenge
+                )
+                result = {
+                    "names": choice,
+                    "expires_in": self.config.offer_minutes * 60,
+                    "offer": offer,
+                }
+                if pow_challenge:
+                    result["pow"] = pow_challenge
+                return result
         raise Refused("No free names were found. Please try again.", 503)
 
     def _is_free(self, name):
@@ -80,6 +101,23 @@ class Faucet:
                 "Please choose one of the names this faucet offered you. Offers last "
                 f"{self.config.offer_minutes} minutes."
             )
+
+        # Verify PoW solution if the offer included a challenge
+        if "pow" in offer:
+            pow_solution = account.get("pow")
+            if not pow_solution:
+                raise Refused("Proof of Work solution required.", 400)
+            pow_config = pow_module.PowConfig(
+                cpu_difficulty=self.config.pow_cpu,
+                ram_memory_kib=self.config.pow_ram_kib,
+                ram_iterations=self.config.pow_ram_iterations,
+            )
+            client_id = self._client(address, int(offer["expires"] // 3600))
+            if not pow_module.verify_solution(
+                pow_config, self.store.secret, client_id, offer["pow"], pow_solution
+            ):
+                raise Refused("Invalid Proof of Work solution.", 400)
+
         pair = names.word_pair_for_scheme(name, self.config.naming_scheme)
         if pair is None or not self._pair_free(pair):
             raise Refused(

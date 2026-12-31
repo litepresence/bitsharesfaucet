@@ -27,6 +27,10 @@ class Config:
     wallet_origins: tuple = ()
     trusted_proxies: tuple = ()
     naming_scheme: str = "random"
+    # Proof of Work: 0 = disabled, >0 = enabled with difficulty
+    pow_cpu: int = 0  # CPU PoW: leading zero bits required (e.g., 20)
+    pow_ram_kib: int = 0  # RAM PoW: memory in KiB (e.g., 1024 = 1 MiB)
+    pow_ram_iterations: int = 1  # RAM PoW: passes over memory
 
     def __post_init__(self):
         for field in fields(self):
@@ -50,6 +54,18 @@ class Config:
             raise ValueError("set at least one node")
         if self.naming_scheme not in ("random", "wordlist"):
             raise ValueError('naming_scheme must be "random" or "wordlist"')
+        if self.pow_cpu < 0:
+            raise ValueError("pow_cpu cannot be negative")
+        if self.pow_cpu > 32:
+            raise ValueError("pow_cpu cannot exceed 32 (max leading zero bits)")
+        if self.pow_ram_kib < 0:
+            raise ValueError("pow_ram_kib cannot be negative")
+        if self.pow_ram_kib > 1048576:  # 1 GiB max
+            raise ValueError("pow_ram_kib cannot exceed 1048576 (1 GiB)")
+        if self.pow_ram_iterations < 1:
+            raise ValueError("pow_ram_iterations must be at least 1")
+        if self.pow_ram_iterations > 100:
+            raise ValueError("pow_ram_iterations cannot exceed 100")
 
 
 def load(path):
