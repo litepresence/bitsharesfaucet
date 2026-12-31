@@ -4,6 +4,7 @@ import contextlib
 import os
 import secrets
 import sqlite3
+from dataclasses import dataclass
 
 TABLES = """
 CREATE TABLE IF NOT EXISTS secret (one INTEGER PRIMARY KEY CHECK (one = 1), value BLOB NOT NULL);
@@ -21,6 +22,15 @@ CREATE TABLE IF NOT EXISTS registered_day (client TEXT NOT NULL, day INTEGER NOT
 
 class LimitReached(Exception):
     """Raised when a rate or total limit has been reached."""
+
+
+@dataclass
+class Limits:
+    """Registration limits checked before any money is spent."""
+
+    per_client: int  # max accounts per network per day
+    per_day: int  # max accounts per calendar day
+    in_total: int  # hard cap on total accounts ever created
 
 
 class Store:
@@ -124,7 +134,7 @@ class Store:
                 is not None
             )
 
-    def reserve(self, name, pair, offer, client, day, per_client, per_day, in_total):
+    def reserve(self, name, pair, offer, client, day, limits):
         """Takes a place before any money is spent. Raises LimitReached if there is none."""
         with self._alone() as db:
 
@@ -142,15 +152,15 @@ class Store:
                 raise LimitReached(
                     "That name has just been taken. Please ask for new names."
                 )
-            if count("client = ? AND day = ?", client, day) >= per_client:
+            if count("client = ? AND day = ?", client, day) >= limits.per_client:
                 raise LimitReached(
                     "Your network has had its free accounts for today. Please try again tomorrow."
                 )
-            if count("day = ?", day) >= per_day:
+            if count("day = ?", day) >= limits.per_day:
                 raise LimitReached(
                     "Today's free accounts have all been given out. Please try again tomorrow."
                 )
-            if count("1") >= in_total:
+            if count("1") >= limits.in_total:
                 raise LimitReached(
                     "This faucet has given out all of its free accounts."
                 )

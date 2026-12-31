@@ -9,7 +9,7 @@ from datetime import timedelta
 
 from . import chain, names
 from . import pow as pow_module
-from .store import LimitReached
+from .store import LimitReached, Limits
 
 log = logging.getLogger("faucet")
 UNIT = 100_000  # BTS has five decimals
@@ -95,8 +95,11 @@ class Faucet:
 
     # ---- accounts ----
 
-    def register(self, account, address, fingerprint=None):
-        """Validate an offer and register one of its names for the visitor."""
+    def validate(self, account, address, fingerprint=None):
+        """Validate an offered name and its proof-of-work.
+
+        Returns (name, keys, offer, pair). Raises Refused if anything is invalid.
+        """
         name, keys = self._checked(account)
         offer = names.read_offer(self.store.secret, account.get("offer"), self.clock())
         if offer is None or name not in offer["names"]:
@@ -172,19 +175,10 @@ class Faucet:
             raise Refused(
                 "That name has just been taken. Please ask for new names.", 409
             )
+        return name, keys, offer, pair
 
-        operation = self._operation(name, keys)
-        if self.config.mode == "preview":
-            return {
-                "error": {
-                    "base": ["This faucet is being tested, so no account was created."]
-                },
-                "preview": {
-                    "transaction": chain.transaction(operation, self._head(), LIFETIME),
-                    "fee": operation["fee"]["amount"] / UNIT,
-                },
-            }
-
+    def reserve_slot(self, name, pair, offer_id, address):
+        """Reserve a place under all limits before anything is sent."""
         day = int(self.clock() // 86400)
         hour = int(self.clock() // 3600)
         self._within_limit(
@@ -197,13 +191,31 @@ class Faucet:
             self.store.reserve,
             name,
             pair,
-            offer["id"],
+            offer_id,
             self._client(address, day),
             day,
-            self.config.accounts_per_network_per_day,
-            self.config.accounts_per_day,
-            self.config.accounts_in_total,
+            Limits(
+                self.config.accounts_per_network_per_day,
+                self.config.accounts_per_day,
+                self.config.accounts_in_total,
+            ),
         )
+
+    def register(self, account, address, fingerprint=None):
+        """Validate an offer and register one of its names for the visitor."""
+        name, keys, offer, pair = self.validate(account, address, fingerprint)
+        operation = self._operation(name, keys)
+        if self.config.mode == "preview":
+            return {
+                "error": {
+                    "base": ["This faucet is being tested, so no account was created."]
+                },
+                "preview": {
+                    "transaction": chain.transaction(operation, self._head(), LIFETIME),
+                    "fee": operation["fee"]["amount"] / UNIT,
+                },
+            }
+        self.reserve_slot(name, pair, offer["id"], address)
         try:
             transaction = self._signed(operation)
         except Exception:
