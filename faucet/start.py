@@ -6,6 +6,7 @@ from .store import Store
 
 
 def build(config, node=None):
+    """Assemble a Faucet from config; refuse to start live if its own check fails."""
     signer = None
     if config.mode == "live":
         from .signer import Signer

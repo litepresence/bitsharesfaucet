@@ -20,10 +20,12 @@ CREATE TABLE IF NOT EXISTS registered_day (client TEXT NOT NULL, day INTEGER NOT
 
 
 class LimitReached(Exception):
-    pass
+    """Raised when a rate or total limit has been reached."""
 
 
 class Store:
+    """SQLite backend: registrations, counters and the faucet's own secret."""
+
     def __init__(self, path):
         self.path = str(path)
         os.close(os.open(self.path, os.O_CREAT | os.O_RDWR, 0o600))
@@ -55,10 +57,12 @@ class Store:
             db.execute("COMMIT")
 
     def count_offer(self, client, hour, limit):
+        """Count an offer request for the client in this hour; raise if over limit."""
         with self._alone() as db:
             db.execute("DELETE FROM offered WHERE hour < ?", [hour - 1])
             db.execute(
-                "INSERT INTO offered VALUES (?, ?, 1) ON CONFLICT DO UPDATE SET times = times + 1",
+                "INSERT INTO offered VALUES (?, ?, 1) "
+                "ON CONFLICT DO UPDATE SET times = times + 1",
                 [client, hour],
             )
             [times] = db.execute(
@@ -71,10 +75,12 @@ class Store:
                 )
 
     def count_registration(self, client, hour, limit, error_message=None):
+        """Count a registration for the client in this hour; raise if over limit."""
         with self._alone() as db:
             db.execute("DELETE FROM registered WHERE hour < ?", [hour - 1])
             db.execute(
-                "INSERT INTO registered VALUES (?, ?, 1) ON CONFLICT DO UPDATE SET times = times + 1",
+                "INSERT INTO registered VALUES (?, ?, 1) "
+                "ON CONFLICT DO UPDATE SET times = times + 1",
                 [client, hour],
             )
             [times] = db.execute(
@@ -84,14 +90,17 @@ class Store:
             if times > limit:
                 raise LimitReached(
                     error_message
-                    or "Your network has had its free accounts for this hour. Please try again later."
+                    or "Your network has had its free accounts for this hour. "
+                    "Please try again later.",
                 )
 
     def count_registration_day(self, client, day, limit, error_message=None):
+        """Count a registration for the client in this day; raise if over limit."""
         with self._alone() as db:
             db.execute("DELETE FROM registered_day WHERE day < ?", [day - 1])
             db.execute(
-                "INSERT INTO registered_day VALUES (?, ?, 1) ON CONFLICT DO UPDATE SET times = times + 1",
+                "INSERT INTO registered_day VALUES (?, ?, 1) "
+                "ON CONFLICT DO UPDATE SET times = times + 1",
                 [client, day],
             )
             [times] = db.execute(
@@ -101,10 +110,12 @@ class Store:
             if times > limit:
                 raise LimitReached(
                     error_message
-                    or "This fingerprint has had its free accounts for today. Please try again tomorrow."
+                    or "This fingerprint has had its free accounts for today. "
+                    "Please try again tomorrow.",
                 )
 
     def pair_used(self, pair):
+        """Return True if this word pair is already used."""
         with self._open() as db:
             return (
                 db.execute(
@@ -144,11 +155,13 @@ class Store:
                     "This faucet has given out all of its free accounts."
                 )
             db.execute(
-                "INSERT INTO registration (name, pair, offer, client, day, state) VALUES (?, ?, ?, ?, ?, 'started')",
+                "INSERT INTO registration (name, pair, offer, client, day, state) "
+                "VALUES (?, ?, ?, ?, ?, 'started')",
                 [name, pair, offer, client, day],
             )
 
     def settle(self, name, state, fee):
+        """Record the final state and fee for a registration."""
         with self._alone() as db:
             db.execute(
                 "UPDATE registration SET state = ?, fee = ? WHERE name = ?",
@@ -161,6 +174,7 @@ class Store:
             db.execute("DELETE FROM registration WHERE name = ?", [name])
 
     def summary(self):
+        """Summarize registrations by state: account counts and total fees."""
         with self._open() as db:
             return {
                 state: {"accounts": count, "fees": fees}

@@ -13,10 +13,13 @@ from .web import create_app
 
 
 class Server(ThreadingMixIn, WSGIServer):
+    """Threaded WSGI server with daemon threads."""
+
     daemon_threads = True
 
 
 def main():
+    """Run the faucet: check settings or serve the WSGI app."""
     parser = argparse.ArgumentParser(
         prog="faucet",
         description=__doc__,

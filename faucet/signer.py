@@ -21,6 +21,8 @@ def _canonical(signature):
 
 
 class Signer:
+    """Signs transactions with the registrar's active key. Live mode only."""
+
     def __init__(self, key_file):
         try:
             import coincurve

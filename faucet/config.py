@@ -9,6 +9,8 @@ from .chain import MAINNET
 
 @dataclass(frozen=True)
 class Config:
+    """Faucet settings loaded from config.toml. Invalid values stop the faucet."""
+
     registrar: str
     nodes: list
     mode: str = "preview"
@@ -94,6 +96,7 @@ class Config:
 
 
 def load(path):
+    """Load and validate config.toml, returning a Config."""
     path = Path(path)
     settings = tomllib.loads(path.read_text("utf8"))
     unknown = set(settings) - {field.name for field in fields(Config)}

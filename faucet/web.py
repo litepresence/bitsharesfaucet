@@ -53,6 +53,7 @@ def visitor_address(environ, trusted_proxies):
 
 
 def create_app(faucet):
+    """Build the WSGI app that handles /api/v1/names and /api/v1/accounts."""
     config = faucet.config
 
     def read_account(environ):
@@ -127,7 +128,8 @@ def create_app(faucet):
                     ]
                 }
             }
-        except Exception:
+        except Exception:  # pylint: disable=broad-exception-caught
+            # A WSGI app must never let an exception propagate to the server.
             log.exception("unexpected")
             status, body = 500, {
                 "error": {"base": ["Something went wrong. Please try again."]}

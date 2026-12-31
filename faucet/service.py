@@ -26,6 +26,8 @@ class Refused(Exception):
 
 
 class Faucet:
+    """The faucet's rules: which names it gives out, to whom, and when it spends money."""
+
     def __init__(
         self, config, node, store, signer=None, clock=time.time, sleep=time.sleep
     ):
@@ -94,6 +96,7 @@ class Faucet:
     # ---- accounts ----
 
     def register(self, account, address, fingerprint=None):
+        """Validate an offer and register one of its names for the visitor."""
         name, keys = self._checked(account)
         offer = names.read_offer(self.store.secret, account.get("offer"), self.clock())
         if offer is None or name not in offer["names"]:
@@ -153,7 +156,8 @@ class Faucet:
                     fp_client,
                     hour,
                     self.config.fingerprint_per_hour,
-                    "This fingerprint has had its free accounts for this hour. Please try again later.",
+                    "This fingerprint has had its free accounts for this hour. "
+                    "Please try again later.",
                 )
             if self.config.fingerprint_per_day > 0:
                 self._within_limit(
@@ -312,7 +316,8 @@ class Faucet:
         )  # two blocks to be sure
         for _ in range(40):
             try:
-                # ask the time first: once it has run out, an account that is still missing will never appear
+                # ask the time first: once it has run out, an account that is still
+                # missing will never appear
                 too_late = chain.parse_time(self.node.head()["time"]) > expired
                 account = self.node.account(name)
                 if account:
@@ -328,7 +333,7 @@ class Faucet:
     # ---- limits ----
 
     def _client(self, address, period):
-        """A stand-in for the visitor's network that can't be turned back into it without our secret."""
+        """A stand-in for the visitor's network that can't be reversed without our secret."""
         try:
             ip = ipaddress.ip_address(address)
             ip = getattr(ip, "ipv4_mapped", None) or ip

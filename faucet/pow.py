@@ -88,7 +88,8 @@ def ram_challenge(
     """Generate a RAM PoW challenge for a client."""
     # memory_kib: memory in KiB (e.g., 1024 = 1 MiB)
     # iterations: number of passes over memory
-    # Format: prefix(8) | version(1) | timestamp(8) | memory_kib(8) | iterations(8) | client_hash(16) | random(8)
+    # Format: prefix(8) | version(1) | timestamp(8) | memory_kib(8) |
+    # iterations(8) | client_hash(16) | random(8)
     timestamp = int(time.time())
     client_hash = hmac.new(secret, client_id.encode(), hashlib.sha256).digest()[:16]
     random_bytes = os.urandom(8)
@@ -170,17 +171,22 @@ def _ram_compute(challenge_core: bytes, memory_kib: int, iterations: int) -> byt
 
 @dataclass
 class PowConfig:
+    """Proof of Work configuration. All zero means PoW is disabled."""
+
     cpu_difficulty: int = 0  # 0 = disabled, >0 = leading zero bits required
     ram_memory_kib: int = 0  # 0 = disabled, >0 = memory in KiB
     ram_iterations: int = 1  # number of passes over memory
 
     def cpu_enabled(self) -> bool:
+        """True if CPU PoW is enabled."""
         return self.cpu_difficulty > 0
 
     def ram_enabled(self) -> bool:
+        """True if RAM PoW is enabled."""
         return self.ram_memory_kib > 0
 
     def any_enabled(self) -> bool:
+        """True if either PoW scheme is enabled."""
         return self.cpu_enabled() or self.ram_enabled()
 
 

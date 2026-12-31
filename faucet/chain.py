@@ -29,6 +29,7 @@ class NodeRefused(ChainError):
 
 
 def b58decode(text):
+    """Decode a Base58Check string into bytes."""
     number = 0
     for char in text:
         digit = B58.find(char)
@@ -40,6 +41,7 @@ def b58decode(text):
 
 
 def b58encode(data):
+    """Encode bytes into a Base58Check string."""
     number, out = int.from_bytes(data, "big"), ""
     while number:
         number, digit = divmod(number, 58)
@@ -48,7 +50,10 @@ def b58encode(data):
 
 
 def public_key_bytes(text):
-    """The 33 bytes of a BTS… public key. Raises ValueError unless it is a real point on the curve."""
+    """The 33 bytes of a BTS… public key.
+
+    Raises ValueError unless it is a real point on the curve.
+    """
     if not isinstance(text, str) or not text.startswith(PREFIX) or len(text) > 60:
         raise ValueError("not a BTS public key")
     raw = b58decode(text[len(PREFIX) :])
@@ -64,6 +69,7 @@ def public_key_bytes(text):
 
 
 def public_key_text(key):
+    """Encode a 33-byte public key into a BTS… text address."""
     return PREFIX + b58encode(key + hashlib.new("ripemd160", key).digest()[:4])
 
 
@@ -71,6 +77,8 @@ def public_key_text(key):
 
 
 def account_create(name, owner, active, memo, registrar, referrer, referrer_percent=0):
+    """Build an account_create operation for the given name and keys."""
+
     def only(key):
         return {
             "weight_threshold": 1,
@@ -116,10 +124,12 @@ def transaction(op, head, seconds):
 
 
 def parse_time(text):
+    """Parse a chain timestamp string into a UTC datetime."""
     return datetime.strptime(text, "%Y-%m-%dT%H:%M:%S").replace(tzinfo=UTC)
 
 
 def varint(number):
+    """Encode an integer as a variable-length byte sequence."""
     out = bytearray()
     while number > 0x7F:
         out.append(number & 0x7F | 0x80)
@@ -128,6 +138,7 @@ def varint(number):
 
 
 def object_id(text):
+    """Encode a Graphene object id string into a varint byte sequence."""
     return varint(int(text.split(".")[2]))
 
 
@@ -186,6 +197,7 @@ class Node:
     """The first of several public nodes that answers and is on the right chain."""
 
     def __init__(self, urls, chain_id=MAINNET, timeout=8):
+        """Try each node URL until one answers on the right chain."""
         self.urls, self.chain_id, self.timeout, self.checked = (
             list(urls),
             chain_id,
@@ -194,6 +206,7 @@ class Node:
         )
 
     def _post(self, url, api, method, params):
+        """POST a JSON-RPC call to one node URL."""
         body = json.dumps(
             {
                 "jsonrpc": "2.0",
@@ -216,6 +229,7 @@ class Node:
         return answer
 
     def call(self, api, method, params):
+        """Run a JSON-RPC method across nodes, returning the first usable result."""
         problem, asked = "no nodes are set", False
         for url in self.urls:
             try:
@@ -234,7 +248,8 @@ class Node:
                 continue
             if "error" in answer:
                 reason = str((answer["error"] or {}).get("message", "refused"))[:300]
-                # if an earlier node was asked and went quiet, it may have done what this one refuses to repeat
+                # if an earlier node was asked and went quiet, it may have done what this one
+                # refuses to repeat
                 raise (
                     ChainError(f"no reply, then: {reason}")
                     if before
@@ -244,9 +259,11 @@ class Node:
         raise ChainError(problem)
 
     def account(self, name):
+        """Look up an account by name."""
         return self.call("database", "get_account_by_name", [name])
 
     def head(self):
+        """Return the dynamic global properties (head block info)."""
         return self.call("database", "get_dynamic_global_properties", [])
 
     def name_starts(self, prefix):
@@ -255,6 +272,7 @@ class Node:
         return bool(found) and found[0][0].startswith(prefix)
 
     def fee(self, op):
+        """Query the network fee for an account_create operation."""
         [fee] = self.call(
             "database", "get_required_fees", [[[ACCOUNT_CREATE, op]], CORE]
         )
@@ -263,11 +281,14 @@ class Node:
         return int(fee["amount"])
 
     def balance(self, account_id):
+        """Return the core asset balance of an account."""
         [core] = self.call("database", "get_account_balances", [account_id, [CORE]])
         return int(core["amount"])
 
     def hex_of(self, tx):
+        """Return the hex of a transaction without signatures."""
         return self.call("database", "get_transaction_hex_without_sig", [tx])
 
     def broadcast(self, tx):
+        """Broadcast a signed transaction to the network."""
         self.call("network_broadcast", "broadcast_transaction", [tx])
