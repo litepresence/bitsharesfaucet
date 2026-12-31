@@ -433,6 +433,13 @@ class WhatHappened(Case):
         node._post = lambda *_: {"result": "another"}
         self.assertRaises(chain.ChainError, node.account, "x")
 
+    def test_check_reports_unreachable_node_instead_of_crashing(self):
+        """faucet check must report a plain problem, not raise a traceback."""
+        faucet = self.faucet()
+        self.node.account = lambda name: self.fail_to_answer()
+        _, problems = faucet.check()
+        self.assertTrue(problems)
+
 
 class Web(Case):
     def call(self, app, method, path, body=None, **environ):
@@ -793,6 +800,45 @@ class Pow(Case):
         self.assertIsNotNone(solution)
 
         # Register with the solution
+        request = self.request(offer)
+        request["pow"] = {"cpu": solution}
+        result = faucet.register(request, "203.0.113.5")
+        self.assertIn("account", result)
+
+    def test_faucet_cpu_pow_survives_hour_rollover(self):
+        """A PoW solution must still verify when registration lands in the next hour.
+
+        The challenge is bound to the offer-creation hour; verification must use the
+        same hour (from the offer's issued time), not the expiry hour, so a visitor
+        who registers near the end of the offer window isn't rejected.
+        """
+        from faucet import pow as pow_module
+
+        self.now = NOW + 3500  # 58m20s into the hour
+        self.node.time = self.now
+        faucet = self.faucet(pow_cpu=16, pow_ram_kib=0)
+        offer = faucet.offer("203.0.113.5")
+        self.assertIn("cpu", offer["pow"])
+        # issued is the creation hour (500000); expires rolls into the next hour (500001)
+        token = names.read_offer(faucet.store.secret, offer["offer"], self.now)
+        self.assertEqual(int(token["issued"] // 3600), 500000)
+        self.assertEqual(int(offer["expires"] // 3600), 500001)
+
+        # Find a valid solution against the challenge's own hour
+        challenge_hex = offer["pow"]["cpu"]["challenge"]
+        client_id = faucet._client("203.0.113.5", int(token["issued"] // 3600))
+        solution = None
+        for nonce in range(500000):
+            if pow_module.cpu_verify(
+                faucet.store.secret, client_id, bytes.fromhex(challenge_hex), nonce
+            ):
+                solution = nonce
+                break
+        self.assertIsNotNone(solution)
+
+        # Register an hour later, while the offer is still valid
+        self.now = NOW + 3600
+        self.node.time = self.now
         request = self.request(offer)
         request["pow"] = {"cpu": solution}
         result = faucet.register(request, "203.0.113.5")

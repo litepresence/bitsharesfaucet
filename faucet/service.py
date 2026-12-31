@@ -112,7 +112,13 @@ class Faucet:
                 ram_memory_kib=self.config.pow_ram_kib,
                 ram_iterations=self.config.pow_ram_iterations,
             )
-            client_id = self._client(address, int(offer["expires"] // 3600))
+            # Bind to the hour the offer was issued (not its expiry hour), so a
+            # visitor who registers near the end of the window isn't rejected when
+            # the clock has rolled into a new hour in the meantime.
+            client_id = self._client(
+                address,
+                int(offer.get("issued", offer["expires"]) // 3600),
+            )
             if not pow_module.verify_solution(
                 pow_config, self.store.secret, client_id, offer["pow"], pow_solution
             ):
@@ -355,35 +361,44 @@ class Faucet:
 
     def check(self):
         """Facts to show, and reasons not to run. Only looks; changes nothing."""
-        registrar, referrer = self._payers()
         found = []
-        for account in (registrar, referrer):
-            if account["lifetime_referrer"] != account["id"]:
-                found.append(f"{account['name']} is not a lifetime member")
-        if self.signer:
-            active = registrar["active"]
-            weight = dict(map(tuple, active["key_auths"])).get(
-                self.signer.public_key, 0
-            )
-            if weight < active["weight_threshold"]:
-                found.append(
-                    "key_file is not an active key that can sign alone for the registrar"
+        try:
+            registrar, referrer = self._payers()
+            for account in (registrar, referrer):
+                if account["lifetime_referrer"] != account["id"]:
+                    found.append(f"{account['name']} is not a lifetime member")
+            if self.signer:
+                active = registrar["active"]
+                weight = dict(map(tuple, active["key_auths"])).get(
+                    self.signer.public_key, 0
                 )
+                if weight < active["weight_threshold"]:
+                    found.append(
+                        "key_file is not an active key that can sign alone for the registrar"
+                    )
+        except chain.ChainError as error:
+            return {}, [f"the BitShares node can't be reached: {error}"]
+
         sample = "BTS6MRyAjQq8ud7hVNYcfnVPJqcVpscN5So8BhtHuGYqET5GDW5CV"
         example_name = (
             "maple-river-42"
             if self.config.naming_scheme == "wordlist"
             else "a1bcdefghijklmnopqrstuvw"
         )
-        operation = self._operation(example_name, dict.fromkeys(KEYS, sample))
-        transaction = chain.transaction(operation, self._head(), LIFETIME)
-        if self.node.hex_of(transaction) != chain.serialize(transaction).hex():
-            found.append(
-                "the node reads our transaction differently, so signatures would fail"
+        try:
+            operation = self._operation(example_name, dict.fromkeys(KEYS, sample))
+            transaction = chain.transaction(operation, self._head(), LIFETIME)
+            if self.node.hex_of(transaction) != chain.serialize(transaction).hex():
+                found.append(
+                    "the node reads our transaction differently, so signatures would fail"
+                )
+            fee, balance = operation["fee"]["amount"], self.node.balance(
+                registrar["id"]
             )
-        fee, balance = operation["fee"]["amount"], self.node.balance(registrar["id"])
-        if balance < fee:
-            found.append("the registrar cannot pay for one account")
+            if balance < fee:
+                found.append("the registrar cannot pay for one account")
+        except chain.ChainError as error:
+            return {}, [f"the BitShares node can't be reached: {error}"]
         return {
             "registrar": registrar["name"],
             "fee": f"{fee / UNIT} BTS",

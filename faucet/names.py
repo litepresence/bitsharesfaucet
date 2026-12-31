@@ -60,26 +60,6 @@ def wordlist_name():
     )
 
 
-def word_pair(name):
-    """Extract the word pair from a name. For random scheme, returns the name itself.
-    For wordlist scheme, returns the two-word prefix (e.g., maple-river).
-    Returns None if the name doesn't match the expected scheme."""
-    # Try random scheme first (24-char alnum)
-    if (
-        len(name) == NAME_LENGTH
-        and NAME_RE.fullmatch(name)
-        and NAME_VALID_RE.fullmatch(name)
-        and BASIC_FEE_RE.search(name)
-    ):
-        return name
-    # Try wordlist scheme
-    match = SHAPE.fullmatch(name)
-    if not match:
-        return None
-    first, second = match[1].split("-")
-    return match[1] if first in FIRST and second in SECOND else None
-
-
 def is_basic_fee(name):
     """The chain's own rule: a digit, a dash or no vowels makes a name cheap."""
     return bool(BASIC_FEE_RE.search(name))
