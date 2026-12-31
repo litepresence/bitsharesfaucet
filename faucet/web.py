@@ -88,13 +88,16 @@ def create_app(faucet):
                 fp[field] = value
         return fp
 
-    def answer(environ):
+    def answer(environ, address):
         method, path = environ["REQUEST_METHOD"], environ.get("PATH_INFO", "").rstrip(
             "/"
         )
-        address = visitor_address(environ, config.trusted_proxies)
         if path == "" and method == "GET":
             return 200, {"about": about, "mode": config.mode}
+        # Rate-limit raw API requests at the door: stops scanners and bots
+        # before any business logic runs, while humans making a handful of
+        # requests are unaffected.
+        faucet.check_request_limits(address)
         if path not in ("/api/v1/names", "/api/v1/accounts"):
             raise Refused("There is nothing here.", 404)
         # Strict origin binding: every API request must come from a configured wallet origin.
@@ -115,10 +118,23 @@ def create_app(faucet):
         return (200 if "error" in result else 201), result
 
     def app(environ, start_response):
+        address = visitor_address(environ, config.trusted_proxies)
         try:
-            status, body = answer(environ)
+            status, body = answer(environ, address)
         except Refused as refused:
-            status, body = refused.status, {"error": {"base": [str(refused)]}}
+            # Track refusals for failure-based blocking; a network that keeps
+            # getting refusals is blocked for the rest of the hour.
+            blocked = faucet.record_refusal(address)
+            if blocked:
+                status, body = 429, {
+                    "error": {
+                        "base": [
+                            "Too many failed requests from your network. Please try again later."
+                        ]
+                    }
+                }
+            else:
+                status, body = refused.status, {"error": {"base": [str(refused)]}}
         except ChainError as error:
             log.error("%s", error)
             status, body = 503, {

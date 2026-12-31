@@ -205,6 +205,49 @@ class Faucet:
             ),
         )
 
+    def check_request_limits(self, address):
+        """Refuse if this network is making too many raw API requests.
+
+        Runs before any business logic, so scanners and bots are stopped at the
+        door while humans making a handful of requests are unaffected. Counts
+        every /api hit, not just registrations.
+        """
+        now = self.clock()
+        hour = int(now // 3600)
+        day = int(now // 86400)
+        self._within_limit(
+            self.store.count_request,
+            self._client(address, hour),
+            hour,
+            self.config.requests_per_network_per_hour,
+        )
+        self._within_limit(
+            self.store.count_request_day,
+            self._client(address, day),
+            day,
+            self.config.requests_per_network_per_day,
+        )
+
+    def record_refusal(self, address):
+        """Record a refusal. Returns True if the network is now blocked.
+
+        A network that keeps getting refusals (bad keys, forged offers, bad
+        proof of work) is blocked for the rest of the hour. A typoed key once
+        or twice is fine; hammering malformed requests is not.
+        """
+        if self.config.max_refusals_per_hour <= 0:
+            return False
+        hour = int(self.clock() // 3600)
+        try:
+            self.store.count_refusal(
+                self._client(address, hour),
+                hour,
+                self.config.max_refusals_per_hour,
+            )
+            return False
+        except LimitReached:
+            return True
+
     def register(self, account, address, fingerprint=None):
         """Validate an offer and register one of its names for the visitor."""
         name, keys, offer, pair = self.validate(account, address, fingerprint)

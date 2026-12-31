@@ -17,6 +17,12 @@ CREATE TABLE IF NOT EXISTS registered (client TEXT NOT NULL, hour INTEGER NOT NU
     PRIMARY KEY (client, hour));
 CREATE TABLE IF NOT EXISTS registered_day (client TEXT NOT NULL, day INTEGER NOT NULL, times INTEGER NOT NULL,
     PRIMARY KEY (client, day));
+CREATE TABLE IF NOT EXISTS requests (client TEXT NOT NULL, hour INTEGER NOT NULL, times INTEGER NOT NULL,
+    PRIMARY KEY (client, hour));
+CREATE TABLE IF NOT EXISTS requests_day (client TEXT NOT NULL, day INTEGER NOT NULL, times INTEGER NOT NULL,
+    PRIMARY KEY (client, day));
+CREATE TABLE IF NOT EXISTS refusals (client TEXT NOT NULL, hour INTEGER NOT NULL, times INTEGER NOT NULL,
+    PRIMARY KEY (client, hour));
 """
 
 
@@ -122,6 +128,71 @@ class Store:
                     error_message
                     or "This fingerprint has had its free accounts for today. "
                     "Please try again tomorrow.",
+                )
+
+    def count_request(self, client, hour, limit, error_message=None):
+        """Count a raw API request for the client in this hour; raise if over limit.
+
+        Runs before any business logic, so scanners and bots are stopped at the
+        door while humans making a handful of requests are unaffected.
+        """
+        with self._alone() as db:
+            db.execute("DELETE FROM requests WHERE hour < ?", [hour - 1])
+            db.execute(
+                "INSERT INTO requests VALUES (?, ?, 1) "
+                "ON CONFLICT DO UPDATE SET times = times + 1",
+                [client, hour],
+            )
+            [times] = db.execute(
+                "SELECT times FROM requests WHERE client = ? AND hour = ?",
+                [client, hour],
+            ).fetchone()
+            if times > limit:
+                raise LimitReached(
+                    error_message
+                    or "Too many requests from your network. Please try again later."
+                )
+
+    def count_request_day(self, client, day, limit, error_message=None):
+        """Count a raw API request for the client in this day; raise if over limit."""
+        with self._alone() as db:
+            db.execute("DELETE FROM requests_day WHERE day < ?", [day - 1])
+            db.execute(
+                "INSERT INTO requests_day VALUES (?, ?, 1) "
+                "ON CONFLICT DO UPDATE SET times = times + 1",
+                [client, day],
+            )
+            [times] = db.execute(
+                "SELECT times FROM requests_day WHERE client = ? AND day = ?",
+                [client, day],
+            ).fetchone()
+            if times > limit:
+                raise LimitReached(
+                    error_message
+                    or "Too many requests from your network today. Please try again tomorrow."
+                )
+
+    def count_refusal(self, client, hour, limit, error_message=None):
+        """Count a refused request for the client in this hour; raise if over limit.
+
+        Used for failure-based blocking: a network that keeps getting refusals
+        (bad keys, forged offers, bad proof of work) is temporarily blocked.
+        """
+        with self._alone() as db:
+            db.execute("DELETE FROM refusals WHERE hour < ?", [hour - 1])
+            db.execute(
+                "INSERT INTO refusals VALUES (?, ?, 1) "
+                "ON CONFLICT DO UPDATE SET times = times + 1",
+                [client, hour],
+            )
+            [times] = db.execute(
+                "SELECT times FROM refusals WHERE client = ? AND hour = ?",
+                [client, hour],
+            ).fetchone()
+            if times > limit:
+                raise LimitReached(
+                    error_message
+                    or "Too many failed requests from your network. Please try again later."
                 )
 
     def pair_used(self, pair):

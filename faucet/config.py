@@ -26,6 +26,15 @@ class Config:
     accounts_per_network_per_hour: int = 5
     offers_per_network_per_hour: int = 10
     offer_minutes: int = 30
+    # Raw API request rate limits: count every /api hit per network, not just
+    # registrations. Stops scanners and bots at the door before any business
+    # logic runs. A human makes a handful of requests; a bot makes thousands.
+    requests_per_network_per_hour: int = 60
+    requests_per_network_per_day: int = 300
+    # Failure-based blocking: if a network keeps getting refusals (bad keys,
+    # forged offers, bad proof of work), block it for the rest of the hour.
+    # A typoed key once or twice is fine; hammering malformed requests is not.
+    max_refusals_per_hour: int = 10
     wallet_origins: tuple = ()
     trusted_proxies: tuple = ()
     naming_scheme: str = "random"

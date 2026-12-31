@@ -526,6 +526,44 @@ class Web(Case):
         # The root info endpoint stays readable without an origin.
         self.assertEqual(self.call(app, "GET", "/")[0], 200)
 
+    def test_request_rate_limit_per_hour(self):
+        """Raw API requests per network per hour are capped."""
+        app = create_app(
+            self.faucet(
+                requests_per_network_per_hour=1,
+                requests_per_network_per_day=1000,
+            )
+        )
+        origin = {"HTTP_ORIGIN": "https://wallet.example"}
+        self.assertEqual(self.call(app, "POST", "/api/v1/names", **origin)[0], 200)
+        status, body, _ = self.call(app, "POST", "/api/v1/names", **origin)
+        self.assertEqual(status, 429)
+        self.assertIn("Too many requests", body["error"]["base"][0])
+
+    def test_request_rate_limit_per_day(self):
+        """Raw API requests per network per day are capped."""
+        app = create_app(
+            self.faucet(
+                requests_per_network_per_hour=1000,
+                requests_per_network_per_day=1,
+            )
+        )
+        origin = {"HTTP_ORIGIN": "https://wallet.example"}
+        self.assertEqual(self.call(app, "POST", "/api/v1/names", **origin)[0], 200)
+        status, body, _ = self.call(app, "POST", "/api/v1/names", **origin)
+        self.assertEqual(status, 429)
+        self.assertIn("Too many requests", body["error"]["base"][0])
+
+    def test_failure_based_blocking(self):
+        """A network that keeps getting refusals is blocked for the rest of the hour."""
+        app = create_app(self.faucet(max_refusals_per_hour=1))
+        # First refusal (no origin) is recorded but not yet blocked.
+        self.call(app, "POST", "/api/v1/names")
+        # Second refusal pushes over the limit -> blocked.
+        status, body, _ = self.call(app, "POST", "/api/v1/names")
+        self.assertEqual(status, 429)
+        self.assertIn("Too many failed requests", body["error"]["base"][0])
+
     def test_an_unreachable_network_is_reported_plainly(self):
         app = create_app(self.faucet())
         self.node.name_starts = lambda prefix: WhatHappened.fail_to_answer()

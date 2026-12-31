@@ -25,6 +25,22 @@ accounts_per_network_per_hour = 5  # Per network per hour. Lets a human retry af
 offers_per_network_per_hour = 10   # Name requests per network per hour. Humans won't notice; bots that scrape names get throttled.
 offer_minutes = 30                 # How long an offer (three names) stays valid. Plenty of time for a human to copy keys into a wallet.
 
+# ---- Request-rate spam defenses (no wallet changes needed) ----
+# These count every raw API request per network, not just registrations. They
+# stop scanners and bots at the door before any business logic runs, and cost
+# humans nothing. A person makes a handful of requests; a bot makes thousands.
+
+# Max raw API requests per network per hour. 60 is plenty for a person reading
+# three names and registering once; it punishes scrapers that hammer endpoints.
+requests_per_network_per_hour = 60
+# Max raw API requests per network per day. Backstop for the hourly limit.
+requests_per_network_per_day = 300
+
+# Failure-based blocking: max refusals (bad keys, forged offers, bad proof of
+# work) per network per hour before the network is blocked for the rest of the
+# hour. Typoing a key once or twice is fine; hammering malformed requests is not.
+max_refusals_per_hour = 10
+
 # Naming scheme: "random" (24-char alnum) or "wordlist" (maple-river-42)
 naming_scheme = "random"
 
