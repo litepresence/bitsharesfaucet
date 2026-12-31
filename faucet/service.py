@@ -47,7 +47,7 @@ class Faucet:
         )
         found = {}
         for _ in range(40):
-            name = names.random_name()
+            name = names.random_name_for_scheme(self.config.naming_scheme)
             if name not in found and self._is_free(name):
                 found[name] = name
             if len(found) == 3:
@@ -58,7 +58,17 @@ class Faucet:
         raise Refused("No free names were found. Please try again.", 503)
 
     def _is_free(self, name):
-        return not self.store.pair_used(name) and not self.node.name_starts(name)
+        """Check if a name is free (not used and not on chain)."""
+        pair = names.word_pair_for_scheme(name, self.config.naming_scheme)
+        return (
+            pair is not None
+            and not self.store.pair_used(pair)
+            and not self.node.name_starts(pair)
+        )
+
+    def _pair_free(self, pair):
+        """Check if a word pair is free."""
+        return not self.store.pair_used(pair) and not self.node.name_starts(pair)
 
     # ---- accounts ----
 
@@ -70,8 +80,8 @@ class Faucet:
                 "Please choose one of the names this faucet offered you. Offers last "
                 f"{self.config.offer_minutes} minutes."
             )
-        pair = names.word_pair(name)
-        if pair is None or not self._is_free(pair):
+        pair = names.word_pair_for_scheme(name, self.config.naming_scheme)
+        if pair is None or not self._pair_free(pair):
             raise Refused(
                 "That name has just been taken. Please ask for new names.", 409
             )
@@ -133,7 +143,14 @@ class Faucet:
         if not isinstance(account, dict):
             raise Refused("The request has no account in it.")
         name = account.get("name")
-        if not isinstance(name, str) or names.word_pair(name) is None:
+        if (
+            not isinstance(name, str)
+            or names.word_pair_for_scheme(name, self.config.naming_scheme) is None
+        ):
+            if self.config.naming_scheme == "wordlist":
+                raise Refused(
+                    "Free accounts use a name offered by this faucet, such as maple-river-42."
+                )
             raise Refused(
                 "Free accounts use a 24-character name offered by this faucet, "
                 "such as a1bcdefghijklmnopqrstuvw."
@@ -267,9 +284,12 @@ class Faucet:
                     "key_file is not an active key that can sign alone for the registrar"
                 )
         sample = "BTS6MRyAjQq8ud7hVNYcfnVPJqcVpscN5So8BhtHuGYqET5GDW5CV"
-        operation = self._operation(
-            "a1bcdefghijklmnopqrstuvw", dict.fromkeys(KEYS, sample)
+        example_name = (
+            "maple-river-42"
+            if self.config.naming_scheme == "wordlist"
+            else "a1bcdefghijklmnopqrstuvw"
         )
+        operation = self._operation(example_name, dict.fromkeys(KEYS, sample))
         transaction = chain.transaction(operation, self._head(), LIFETIME)
         if self.node.hex_of(transaction) != chain.serialize(transaction).hex():
             found.append(

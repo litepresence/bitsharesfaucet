@@ -1,4 +1,4 @@
-"""Free names: 24-character random strings with at least one digit (basic-fee)."""
+"""Free names: 24-character random strings or wordlist-based names (basic-fee)."""
 
 import base64
 import hashlib
@@ -7,6 +7,7 @@ import json
 import re
 import secrets
 import string
+from pathlib import Path
 
 # BitShares account name rules: start with letter, then lowercase alnum/dash/dot, 3-63 chars
 # No consecutive dashes, no leading/trailing dashes
@@ -21,6 +22,21 @@ DIGITS = string.digits
 ALPHABET = LETTERS + DIGITS  # a-z, 0-9
 NAME_LENGTH = 24
 
+HERE = Path(__file__).parent
+
+
+def _words(filename):
+    lines = (HERE / filename).read_text("ascii").split("\n")
+    return [line for line in lines if line and not line.startswith("#")]
+
+
+FIRST, SECOND = _words("words_first.txt"), _words("words_second.txt")
+DIGITS_WL = "23456789"
+SHAPE = re.compile(r"([a-z]+-[a-z]+)-[2-9]{2}")
+
+
+# ---- random scheme (24-char alnum) ----
+
 
 def random_name():
     """Generate a 24-char random name with a leading letter and at least one digit."""
@@ -30,8 +46,61 @@ def random_name():
     return secrets.choice(LETTERS) + "".join(rest)
 
 
+# ---- wordlist scheme (maple-river-42) ----
+
+
+def wordlist_name():
+    """Generate a wordlist-based name like maple-river-42."""
+    return "-".join(
+        [
+            secrets.choice(FIRST),
+            secrets.choice(SECOND),
+            secrets.choice(DIGITS_WL) + secrets.choice(DIGITS_WL),
+        ]
+    )
+
+
 def word_pair(name):
-    """For the new scheme, the 'pair' is the name itself (each name is unique)."""
+    """Extract the word pair from a name. For random scheme, returns the name itself.
+    For wordlist scheme, returns the two-word prefix (e.g., maple-river).
+    Returns None if the name doesn't match the expected scheme."""
+    # Try random scheme first (24-char alnum)
+    if (
+        len(name) == NAME_LENGTH
+        and NAME_RE.fullmatch(name)
+        and NAME_VALID_RE.fullmatch(name)
+        and BASIC_FEE_RE.search(name)
+    ):
+        return name
+    # Try wordlist scheme
+    match = SHAPE.fullmatch(name)
+    if not match:
+        return None
+    first, second = match[1].split("-")
+    return match[1] if first in FIRST and second in SECOND else None
+
+
+def is_basic_fee(name):
+    """The chain's own rule: a digit, a dash or no vowels makes a name cheap."""
+    return bool(BASIC_FEE_RE.search(name))
+
+
+def random_name_for_scheme(scheme):
+    """Return a random name for the given scheme."""
+    if scheme == "wordlist":
+        return wordlist_name()
+    return random_name()
+
+
+def word_pair_for_scheme(name, scheme):
+    """Validate and extract word pair for the given scheme."""
+    if scheme == "wordlist":
+        match = SHAPE.fullmatch(name)
+        if not match:
+            return None
+        first, second = match[1].split("-")
+        return match[1] if first in FIRST and second in SECOND else None
+    # random scheme
     if (
         len(name) == NAME_LENGTH
         and NAME_RE.fullmatch(name)
@@ -40,11 +109,6 @@ def word_pair(name):
     ):
         return name
     return None
-
-
-def is_basic_fee(name):
-    """The chain's own rule: a digit, a dash or no vowels makes a name cheap."""
-    return bool(BASIC_FEE_RE.search(name))
 
 
 # ---- offers: a note signed by the faucet saying which names it gave out, and until when ----

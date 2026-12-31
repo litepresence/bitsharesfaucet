@@ -20,6 +20,9 @@ accounts_per_network_per_hour = 5  # one IPv4 address, or one IPv6 /64
 offers_per_network_per_hour = 10
 offer_minutes = 30
 
+# Naming scheme: "random" (24-char alnum) or "wordlist" (maple-river-42)
+naming_scheme = "random"
+
 # Wallets allowed to use this faucet from a browser, and your own web server in front of it.
 # Strict origin binding: every /api/ request must carry an Origin header listed here.
 wallet_origins = ["http://127.0.0.1:8097"]

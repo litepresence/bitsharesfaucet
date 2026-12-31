@@ -26,6 +26,7 @@ class Config:
     offer_minutes: int = 30
     wallet_origins: tuple = ()
     trusted_proxies: tuple = ()
+    naming_scheme: str = "random"
 
     def __post_init__(self):
         for field in fields(self):
@@ -47,6 +48,8 @@ class Config:
             raise ValueError("referrer_percent cannot be over 100")
         if not self.nodes:
             raise ValueError("set at least one node")
+        if self.naming_scheme not in ("random", "wordlist"):
+            raise ValueError('naming_scheme must be "random" or "wordlist"')
 
 
 def load(path):

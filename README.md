@@ -1,6 +1,11 @@
 # BitShares account faucet
 
-Registers a newcomer's first BitShares account, using a random 24-character name the faucet picks, such as `v4g0w5fqojx1b25t2p3mnr6h`. The reasons are in [NAMING-PROPOSAL.md](NAMING-PROPOSAL.md).
+Registers a newcomer's first BitShares account, using a name the faucet picks. Two naming schemes are supported:
+
+- **random** (default): 24-character lowercase alphanumeric, e.g., `v4g0w5fqojx1b25t2p3mnr6h`
+- **wordlist**: two words + number, e.g., `maple-river-42`
+
+The reasons are in [NAMING-PROPOSAL.md](NAMING-PROPOSAL.md).
 
 **Status: draft.** It has never created a real account. It starts in preview mode, which shows the transaction it would send and never signs or sends anything.
 
@@ -20,6 +25,10 @@ python3 -m faucet serve                 # http://127.0.0.1:8098, this computer o
 1. `POST /api/v1/names` returns three names and an offer:
    ```json
    {"names": ["maple-river-42", "amber-heron-57", "quiet-meadow-83"], "offer": "…", "expires_in": 1800}
+   ```
+   With `naming_scheme = "wordlist"`:
+   ```json
+   {"names": ["maple-river-42", "amber-heron-57", "quiet-meadow-83"], "offer": "…", "expires": 1798640000}
    ```
 2. The visitor picks a name. The wallet creates the keys and keeps the private ones to itself.
 3. `POST /api/v1/accounts` registers the account:
@@ -103,12 +112,15 @@ A live faucet refuses to start if the key doesn't match, the registrar isn't a l
 
 | | |
 |---|---|
-| `faucet/names.py` | Makes and recognises names and offers |
+| `faucet/names.py` | Makes and recognises names and offers (both schemes) |
 | `faucet/service.py` | The rules and the registration itself |
 | `faucet/chain.py` | Builds the transaction and talks to nodes |
 | `faucet/signer.py` | Signs; only loaded in live mode |
 | `faucet/store.py` | Limits and records, in one SQLite file |
 | `faucet/web.py` | The web requests and origin binding |
+| `faucet/words_first.txt` | First word list (wordlist scheme) |
+| `faucet/words_second.txt` | Second word list (wordlist scheme) |
+| `tools/build_words.py` | Rebuilds the word lists |
 | `tools/measure_names.py` | Counts known scam names each naming rule would allow |
 
 Earlier faucets that this one learned from: [bitshares/tapin](https://github.com/bitshares/tapin) and [technologiespro/xbts-faucet](https://github.com/technologiespro/xbts-faucet). No code was copied from either.

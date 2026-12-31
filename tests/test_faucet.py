@@ -131,19 +131,28 @@ class Case(unittest.TestCase):
 
 
 class Names(Case):
-    def test_names_are_easy_to_tell_apart(self):
+    def test_random_scheme_names_are_easy_to_tell_apart(self):
         for _ in range(100):
-            name1 = names.random_name()
-            name2 = names.random_name()
+            name1 = names.random_name_for_scheme("random")
+            name2 = names.random_name_for_scheme("random")
             self.assertNotEqual(name1, name2)
             self.assertRegex(name1, r"^[a-z][a-z0-9]{23}$")
             self.assertTrue(names.is_basic_fee(name1))
-            self.assertEqual(names.word_pair(name1), name1)
+            self.assertEqual(names.word_pair_for_scheme(name1, "random"), name1)
             self.assertFalse(name1.startswith("-"))
             self.assertFalse(name1.endswith("-"))
             self.assertNotIn("-", name1)
 
-    def test_invalid_names_are_not_recognised(self):
+    def test_wordlist_scheme_names_are_valid(self):
+        for _ in range(100):
+            name = names.random_name_for_scheme("wordlist")
+            self.assertRegex(name, r"^[a-z]+-[a-z]+-[2-9]{2}$")
+            self.assertTrue(names.is_basic_fee(name))
+            pair = names.word_pair_for_scheme(name, "wordlist")
+            self.assertIsNotNone(pair)
+            self.assertRegex(pair, r"^[a-z]+-[a-z]+$")
+
+    def test_invalid_names_are_not_recognised_random_scheme(self):
         for name in (
             "ab",  # too short
             "ab" * 13,  # too long
@@ -153,18 +162,27 @@ class Names(Case):
             "abc.." + "x" * 18,  # consecutive dots
             "abc123",  # no digit, no dash, has vowels
             "ABCabc123",  # uppercase
-            "maple-river",  # old format
-            "maple-river-42",  # old format
-            "maple-river-4",  # old format (invalid)
-            "maple-river-420",  # old format (invalid)
-            "maple-river-10",  # old format (invalid)
+            "maple-river",  # wordlist format
+            "maple-river-42",  # wordlist format
+            "",  # empty
+        ):
+            self.assertIsNone(names.word_pair_for_scheme(name, "random"), name)
+
+    def test_invalid_names_are_not_recognised_wordlist_scheme(self):
+        for name in (
+            "maple-river",  # missing number
+            "maple-river-4",  # too short number
+            "maple-river-420",  # too long number
+            "maple-river-10",  # contains 0,1
             "Maple-river-42",  # uppercase
             "maple-river-42\n",  # newline
             "maple-river-42.x",  # dot
             "maple--river-42",  # double dash
+            "v4g0w5fqojx1b25t2p3mnr6h",  # random format
+            "unknown-word-42",  # unknown words
             "",  # empty
         ):
-            self.assertIsNone(names.word_pair(name), name)
+            self.assertIsNone(names.word_pair_for_scheme(name, "wordlist"), name)
 
     def test_offers_cannot_be_forged_or_kept(self):
         offer = names.make_offer(b"s" * 32, ["qwertyuiopasdfghjklzxcvbnm12"], NOW + 60)
@@ -263,6 +281,17 @@ class Register(Case):
         req["offer"] = bad_offer
         self.refused(400, faucet.register, req, "a")
         self.assertEqual(len(self.node.sent), 1)
+
+    def test_wordlist_scheme_registration(self):
+        faucet = self.faucet(naming_scheme="wordlist")
+        offer = faucet.offer("203.0.113.5")
+        self.assertEqual(len(set(offer["names"])), 3)
+        for name in offer["names"]:
+            self.assertRegex(name, r"^[a-z]+-[a-z]+-[2-9]{2}$")
+        result = faucet.register(
+            self.request(offer, offer["names"][1], active_key=OTHER), "203.0.113.5"
+        )
+        self.assertEqual(result["account"]["name"], offer["names"][1])
 
     def test_limits(self):
         faucet = self.faucet(
