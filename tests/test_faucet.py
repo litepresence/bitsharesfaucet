@@ -828,6 +828,217 @@ class Pow(Case):
             self.refused(400, faucet.register, request, "203.0.113.5"),
         )
 
+    def test_honeypot_rejects_bot(self):
+        """Test that honeypot fields reject bots."""
+        faucet = self.faucet(honeypot_fields=("website", "url"))
+        offer = faucet.offer("203.0.113.5")
+
+        # Try with honeypot field filled
+        request = self.request(offer)
+        request["website"] = "http://example.com"
+        self.assertIn(
+            "Invalid request",
+            self.refused(400, faucet.register, request, "203.0.113.5"),
+        )
+
+        # Try with other honeypot field
+        request = self.request(offer)
+        request["url"] = "http://example.com"
+        self.assertIn(
+            "Invalid request",
+            self.refused(400, faucet.register, request, "203.0.113.5"),
+        )
+
+        # Without honeypot fields should work
+        request = self.request(offer)
+        result = faucet.register(request, "203.0.113.5")
+        self.assertIn("account", result)
+
+    def test_min_offer_age_rejects_too_fast(self):
+        """Test that min_offer_age_seconds rejects immediate registration."""
+        faucet = self.faucet(min_offer_age_seconds=60)
+        offer = faucet.offer("203.0.113.5")
+
+        # Try to register immediately (offer just created)
+        request = self.request(offer)
+        self.assertIn(
+            "Please wait", self.refused(429, faucet.register, request, "203.0.113.5")
+        )
+
+        # Advance time past min_offer_age_seconds
+        self.now += 61
+        self.node.time += 61
+        request = self.request(offer)
+        result = faucet.register(request, "203.0.113.5")
+        self.assertIn("account", result)
+
+    def test_min_offer_age_disabled_by_default(self):
+        """Test that min_offer_age_seconds=0 allows immediate registration."""
+        faucet = self.faucet(min_offer_age_seconds=0)
+        offer = faucet.offer("203.0.113.5")
+
+        # Should work immediately
+        request = self.request(offer)
+        result = faucet.register(request, "203.0.113.5")
+        self.assertIn("account", result)
+
+    def test_fingerprint_rate_limit_per_hour(self):
+        """Test fingerprint rate limiting per hour."""
+        faucet = self.faucet(
+            fingerprint_enabled=True,
+            fingerprint_fields=("user-agent",),
+            fingerprint_per_hour=2,
+            fingerprint_per_day=100,
+            # Disable IP-based limits
+            accounts_per_network_per_hour=100,
+            accounts_per_network_per_day=100,
+            offers_per_network_per_hour=100,
+        )
+
+        # First registration - get new offer each time
+        offer1 = faucet.offer("203.0.113.5")
+        request = self.request(offer1, name=offer1["names"][0])
+        result = faucet.register(request, "203.0.113.5", {"user-agent": "test-agent"})
+        self.assertIn("account", result)
+
+        # Second registration - new offer
+        offer2 = faucet.offer("203.0.113.5")
+        request = self.request(offer2, name=offer2["names"][0])
+        result = faucet.register(request, "203.0.113.5", {"user-agent": "test-agent"})
+        self.assertIn("account", result)
+
+        # Third should be rate limited
+        offer3 = faucet.offer("203.0.113.5")
+        request = self.request(offer3, name=offer3["names"][0])
+        self.assertIn(
+            "fingerprint",
+            self.refused(
+                429,
+                faucet.register,
+                request,
+                "203.0.113.5",
+                {"user-agent": "test-agent"},
+            ).lower(),
+        )
+
+    def test_fingerprint_rate_limit_per_day(self):
+        """Test fingerprint rate limiting per day."""
+        faucet = self.faucet(
+            fingerprint_enabled=True,
+            fingerprint_fields=("user-agent",),
+            fingerprint_per_hour=100,
+            fingerprint_per_day=2,
+            # Disable IP-based limits
+            accounts_per_network_per_hour=100,
+            accounts_per_network_per_day=100,
+            offers_per_network_per_hour=100,
+        )
+
+        # First registration
+        offer1 = faucet.offer("203.0.113.5")
+        request = self.request(offer1, name=offer1["names"][0])
+        result = faucet.register(request, "203.0.113.5", {"user-agent": "test-agent"})
+        self.assertIn("account", result)
+
+        # Second registration
+        offer2 = faucet.offer("203.0.113.5")
+        request = self.request(offer2, name=offer2["names"][0])
+        result = faucet.register(request, "203.0.113.5", {"user-agent": "test-agent"})
+        self.assertIn("account", result)
+
+        # Third should be rate limited
+        offer3 = faucet.offer("203.0.113.5")
+        request = self.request(offer3, name=offer3["names"][0])
+        self.assertIn(
+            "fingerprint",
+            self.refused(
+                429,
+                faucet.register,
+                request,
+                "203.0.113.5",
+                {"user-agent": "test-agent"},
+            ).lower(),
+        )
+
+    def test_fingerprint_disabled_by_default(self):
+        """Test that fingerprinting is disabled by default."""
+        faucet = self.faucet(fingerprint_enabled=False)
+        offer = faucet.offer("203.0.113.5")
+
+        # Should work without fingerprint
+        request = self.request(offer)
+        result = faucet.register(request, "203.0.113.5")
+        self.assertIn("account", result)
+
+    def test_fingerprint_different_agents_different_limits(self):
+        """Test that different fingerprints have separate limits."""
+        faucet = self.faucet(
+            fingerprint_enabled=True,
+            fingerprint_fields=("user-agent",),
+            fingerprint_per_hour=1,
+            fingerprint_per_day=100,
+            # Disable IP-based limits
+            accounts_per_network_per_hour=100,
+            accounts_per_network_per_day=100,
+            offers_per_network_per_hour=100,
+        )
+
+        # First agent - new offer
+        offer1 = faucet.offer("203.0.113.5")
+        request = self.request(offer1, name=offer1["names"][0])
+        result = faucet.register(request, "203.0.113.5", {"user-agent": "agent-1"})
+        self.assertIn("account", result)
+
+        # Second agent should have its own limit - new offer
+        offer2 = faucet.offer("203.0.113.5")
+        request = self.request(offer2, name=offer2["names"][0])
+        result = faucet.register(request, "203.0.113.5", {"user-agent": "agent-2"})
+        self.assertIn("account", result)
+
+    def test_combined_spam_defenses(self):
+        """Test that multiple spam defenses work together."""
+        faucet = self.faucet(
+            honeypot_fields=("website",),
+            min_offer_age_seconds=30,
+            fingerprint_enabled=True,
+            fingerprint_fields=("user-agent",),
+            fingerprint_per_hour=5,
+            # Disable IP-based limits for this test
+            accounts_per_network_per_hour=100,
+            accounts_per_network_per_day=100,
+            offers_per_network_per_hour=100,
+        )
+
+        # Try with honeypot - should fail
+        offer1 = faucet.offer("203.0.113.5")
+        request = self.request(offer1)
+        request["website"] = "http://bot.com"
+        self.assertIn(
+            "Invalid request",
+            self.refused(400, faucet.register, request, "203.0.113.5"),
+        )
+
+        # Try too fast - should fail (same offer, created just now)
+        offer2 = faucet.offer("203.0.113.5")
+        request = self.request(offer2)
+        self.assertIn(
+            "Please wait",
+            self.refused(
+                429,
+                faucet.register,
+                request,
+                "203.0.113.5",
+                {"user-agent": "test-agent"},
+            ),
+        )
+
+        # Wait and try valid with SAME offer - should succeed
+        self.now += 31
+        self.node.time += 31
+        request = self.request(offer2)  # Use same offer2
+        result = faucet.register(request, "203.0.113.5", {"user-agent": "test-agent"})
+        self.assertIn("account", result)
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -14,6 +14,8 @@ CREATE TABLE IF NOT EXISTS offered (client TEXT NOT NULL, hour INTEGER NOT NULL,
     PRIMARY KEY (client, hour));
 CREATE TABLE IF NOT EXISTS registered (client TEXT NOT NULL, hour INTEGER NOT NULL, times INTEGER NOT NULL,
     PRIMARY KEY (client, hour));
+CREATE TABLE IF NOT EXISTS registered_day (client TEXT NOT NULL, day INTEGER NOT NULL, times INTEGER NOT NULL,
+    PRIMARY KEY (client, day));
 """
 
 
@@ -68,7 +70,7 @@ class Store:
                     "Too many name requests from your network. Please try again in an hour."
                 )
 
-    def count_registration(self, client, hour, limit):
+    def count_registration(self, client, hour, limit, error_message=None):
         with self._alone() as db:
             db.execute("DELETE FROM registered WHERE hour < ?", [hour - 1])
             db.execute(
@@ -81,7 +83,25 @@ class Store:
             ).fetchone()
             if times > limit:
                 raise LimitReached(
-                    "Your network has had its free accounts for this hour. Please try again later."
+                    error_message
+                    or "Your network has had its free accounts for this hour. Please try again later."
+                )
+
+    def count_registration_day(self, client, day, limit, error_message=None):
+        with self._alone() as db:
+            db.execute("DELETE FROM registered_day WHERE day < ?", [day - 1])
+            db.execute(
+                "INSERT INTO registered_day VALUES (?, ?, 1) ON CONFLICT DO UPDATE SET times = times + 1",
+                [client, day],
+            )
+            [times] = db.execute(
+                "SELECT times FROM registered_day WHERE client = ? AND day = ?",
+                [client, day],
+            ).fetchone()
+            if times > limit:
+                raise LimitReached(
+                    error_message
+                    or "This fingerprint has had its free accounts for today. Please try again tomorrow."
                 )
 
     def pair_used(self, pair):

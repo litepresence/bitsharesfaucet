@@ -73,6 +73,16 @@ def create_app(faucet):
             raise Refused("The request is not valid JSON.") from None
         return body.get("account") if isinstance(body, dict) else None
 
+    def extract_fingerprint(environ):
+        """Extract configured fingerprint headers from request."""
+        fp = {}
+        for field in config.fingerprint_fields:
+            header_name = "HTTP_" + field.upper().replace("-", "_")
+            value = environ.get(header_name, "")
+            if value:
+                fp[field] = value
+        return fp if fp else None
+
     def answer(environ):
         method, path = environ["REQUEST_METHOD"], environ.get("PATH_INFO", "").rstrip(
             "/"
@@ -91,7 +101,12 @@ def create_app(faucet):
             raise Refused("Please use POST.", 405)
         if path == "/api/v1/names":
             return 200, faucet.offer(address)
-        result = faucet.register(read_account(environ), address)
+
+        account = read_account(environ)
+        fingerprint = None
+        if config.fingerprint_enabled:
+            fingerprint = extract_fingerprint(environ)
+        result = faucet.register(account, address, fingerprint)
         return (200 if "error" in result else 201), result
 
     def app(environ, start_response):

@@ -32,15 +32,28 @@ class Config:
     pow_ram_kib: int = 0  # RAM PoW: memory in KiB (e.g., 1024 = 1 MiB)
     pow_ram_iterations: int = 1  # RAM PoW: passes over memory
 
+    # Additional spam defenses (all optional, 0/disabled by default)
+    honeypot_fields: (
+        tuple
+    ) = ()  # field names that if present = bot (e.g., ("website", "url"))
+    min_offer_age_seconds: int = 0  # minimum seconds between offer and registration
+    fingerprint_enabled: bool = False  # enable browser fingerprinting
+    fingerprint_fields: tuple = ()  # headers to include in fingerprint
+    fingerprint_per_hour: int = 0  # max registrations per fingerprint per hour
+    fingerprint_per_day: int = 0  # max registrations per fingerprint per day
+
     def __post_init__(self):
         for field in fields(self):
             value, kind = getattr(self, field.name), field.type
-            wanted = (
-                (int, float)
-                if kind is float
-                else (list, tuple) if kind in (list, tuple) else kind
-            )
-            if not isinstance(value, wanted) or isinstance(value, bool):
+            if kind is bool:
+                wanted = bool
+            elif kind is float:
+                wanted = (int, float)
+            elif kind in (list, tuple):
+                wanted = (list, tuple)
+            else:
+                wanted = kind
+            if not isinstance(value, wanted):
                 raise TypeError(f"{field.name} has the wrong kind of value")
             if kind in (int, float) and value < 0:
                 raise ValueError(f"{field.name} cannot be negative")
@@ -66,6 +79,14 @@ class Config:
             raise ValueError("pow_ram_iterations must be at least 1")
         if self.pow_ram_iterations > 100:
             raise ValueError("pow_ram_iterations cannot exceed 100")
+        if self.min_offer_age_seconds < 0:
+            raise ValueError("min_offer_age_seconds cannot be negative")
+        if self.min_offer_age_seconds > 86400:
+            raise ValueError("min_offer_age_seconds cannot exceed 86400 (1 day)")
+        if self.fingerprint_per_hour < 0:
+            raise ValueError("fingerprint_per_hour cannot be negative")
+        if self.fingerprint_per_day < 0:
+            raise ValueError("fingerprint_per_day cannot be negative")
 
 
 def load(path):

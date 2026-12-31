@@ -30,6 +30,17 @@ pow_cpu = 0
 pow_ram_kib = 0
 pow_ram_iterations = 1
 
+# Additional spam defenses (optional). 0/disabled by default.
+# Honeypot: field names that if present in registration = bot
+# honeypot_fields = ["website", "url", "homepage"]
+# Minimum seconds between offer and registration (0 = disabled)
+# min_offer_age_seconds = 30
+# Browser fingerprinting: hash of headers to identify clients beyond IP
+# fingerprint_enabled = false
+# fingerprint_fields = ["user-agent", "accept-language", "accept-encoding"]
+# fingerprint_per_hour = 5
+# fingerprint_per_day = 10
+
 # Wallets allowed to use this faucet from a browser, and your own web server in front of it.
 # Strict origin binding: every /api/ request must carry an Origin header listed here.
 wallet_origins = ["http://127.0.0.1:8097"]

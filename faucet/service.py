@@ -66,7 +66,7 @@ class Faucet:
                 )
 
                 offer = names.make_offer(
-                    self.store.secret, choice, expires, pow_challenge
+                    self.store.secret, choice, expires, pow_challenge, issued=now
                 )
                 result = {
                     "names": choice,
@@ -93,7 +93,7 @@ class Faucet:
 
     # ---- accounts ----
 
-    def register(self, account, address):
+    def register(self, account, address, fingerprint=None):
         name, keys = self._checked(account)
         offer = names.read_offer(self.store.secret, account.get("offer"), self.clock())
         if offer is None or name not in offer["names"]:
@@ -117,6 +117,42 @@ class Faucet:
                 pow_config, self.store.secret, client_id, offer["pow"], pow_solution
             ):
                 raise Refused("Invalid Proof of Work solution.", 400)
+
+        # Honeypot check: if any configured honeypot fields are present, it's a bot
+        if self.config.honeypot_fields:
+            for field in self.config.honeypot_fields:
+                if account.get(field):
+                    raise Refused("Invalid request.", 400)
+
+        # Minimum offer age: reject if offer is too fresh
+        if self.config.min_offer_age_seconds > 0:
+            issued = offer.get("issued")
+            if issued is None:
+                raise Refused("Offer missing timestamp. Please request new names.", 400)
+            age = self.clock() - issued
+            if age < self.config.min_offer_age_seconds:
+                raise Refused("Please wait before registering.", 429)
+
+        # Browser fingerprinting: rate limit by fingerprint hash
+        if self.config.fingerprint_enabled and fingerprint:
+            fp_client = self._fingerprint_client(fingerprint)
+            hour = int(self.clock() // 3600)
+            day = int(self.clock() // 86400)
+            if self.config.fingerprint_per_hour > 0:
+                self._within_limit(
+                    self.store.count_registration,
+                    fp_client,
+                    hour,
+                    self.config.fingerprint_per_hour,
+                    "This fingerprint has had its free accounts for this hour. Please try again later.",
+                )
+            if self.config.fingerprint_per_day > 0:
+                self._within_limit(
+                    self.store.count_registration_day,
+                    fp_client,
+                    day,
+                    self.config.fingerprint_per_day,
+                )
 
         pair = names.word_pair_for_scheme(name, self.config.naming_scheme)
         if pair is None or not self._pair_free(pair):
@@ -294,6 +330,15 @@ class Faucet:
             network = "unknown"
         return hmac.new(
             self.store.secret, f"client:{period}:{network}".encode(), hashlib.sha256
+        ).hexdigest()[:24]
+
+    def _fingerprint_client(self, fingerprint):
+        """Hash a fingerprint dict into a client identifier."""
+        # Sort keys for consistent hashing
+        parts = [f"{k}:{fingerprint.get(k, '')}" for k in sorted(fingerprint.keys())]
+        fingerprint_str = "|".join(parts)
+        return hmac.new(
+            self.store.secret, f"fp:{fingerprint_str}".encode(), hashlib.sha256
         ).hexdigest()[:24]
 
     @staticmethod
