@@ -47,7 +47,7 @@ class Faucet:
             if len(found) == 3:
                 expires = now + self.config.offer_minutes * 60
                 choice = list(found.values())
-                return {"names": choice, "expires": int(expires),
+                return {"names": choice, "expires_in": self.config.offer_minutes * 60,
                         "offer": names.make_offer(self.store.secret, choice, expires)}
         raise Refused("No free names were found. Please try again.", 503)
 

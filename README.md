@@ -19,7 +19,7 @@ python3 -m faucet serve                 # http://127.0.0.1:8098, this computer o
 
 1. `POST /api/v1/names` returns three names and an offer:
    ```json
-   {"names": ["maple-river-42", "amber-heron-57", "quiet-meadow-83"], "offer": "…", "expires": 1798640000}
+   {"names": ["maple-river-42", "amber-heron-57", "quiet-meadow-83"], "offer": "…", "expires_in": 1800}
    ```
 2. The visitor picks a name. The wallet creates the keys and keeps the private ones to itself.
 3. `POST /api/v1/accounts` registers the account:
