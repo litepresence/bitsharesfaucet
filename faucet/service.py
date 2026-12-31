@@ -108,7 +108,37 @@ class Faucet:
                 f"{self.config.offer_minutes} minutes."
             )
 
-        # Verify PoW solution if the offer included a challenge
+        # Honeypot check: cheap, catches form-spam bots before any expensive work.
+        # Real wallets never send these fields, so this costs humans nothing.
+        if self.config.honeypot_fields:
+            for field in self.config.honeypot_fields:
+                if account.get(field):
+                    raise Refused("Invalid request.", 400)
+
+        # Minimum offer age: humans need seconds to read names and copy keys;
+        # bots register in milliseconds. A short delay stops instant bots without
+        # annoying a person who is filling in their wallet.
+        if self.config.min_offer_age_seconds > 0:
+            issued = offer.get("issued")
+            if issued is None:
+                raise Refused("Offer missing timestamp. Please request new names.", 400)
+            age = self.clock() - issued
+            if age < self.config.min_offer_age_seconds:
+                remaining = self.config.min_offer_age_seconds - int(age)
+                raise Refused(
+                    f"Please wait {remaining} second(s) before registering.", 429
+                )
+
+        pair = names.word_pair_for_scheme(name, self.config.naming_scheme)
+        if pair is None or not self._pair_free(pair):
+            raise Refused(
+                "That name has just been taken. Please ask for new names.", 409
+            )
+
+        # Proof of Work: the most expensive check, so it runs LAST. A mistyped key,
+        # a forged offer, a honeypot field, a too-fast retry, or a taken name is
+        # rejected here before any PoW is ever verified. Humans only solve a
+        # challenge once every cheaper check has passed.
         if "pow" in offer:
             pow_solution = account.get("pow")
             if not pow_solution:
@@ -130,29 +160,6 @@ class Faucet:
             ):
                 raise Refused("Invalid Proof of Work solution.", 400)
 
-        # Honeypot check: if any configured honeypot fields are present, it's a bot
-        if self.config.honeypot_fields:
-            for field in self.config.honeypot_fields:
-                if account.get(field):
-                    raise Refused("Invalid request.", 400)
-
-        # Minimum offer age: reject if offer is too fresh
-        if self.config.min_offer_age_seconds > 0:
-            issued = offer.get("issued")
-            if issued is None:
-                raise Refused("Offer missing timestamp. Please request new names.", 400)
-            age = self.clock() - issued
-            if age < self.config.min_offer_age_seconds:
-                remaining = self.config.min_offer_age_seconds - int(age)
-                raise Refused(
-                    f"Please wait {remaining} second(s) before registering.", 429
-                )
-
-        pair = names.word_pair_for_scheme(name, self.config.naming_scheme)
-        if pair is None or not self._pair_free(pair):
-            raise Refused(
-                "That name has just been taken. Please ask for new names.", 409
-            )
         return name, keys, offer, pair
 
     def reserve_slot(self, name, pair, offer_id, address, fingerprint=None):
