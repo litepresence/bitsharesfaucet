@@ -1136,6 +1136,46 @@ class Pow(Case):
         result = faucet.register(request, "203.0.113.5", {"user-agent": "test-agent"})
         self.assertIn("account", result)
 
+    def test_failed_validation_does_not_consume_fingerprint_quota(self):
+        """A failed validation must not eat the visitor's fingerprint quota.
+
+        Only a genuine registration attempt (one that passes validation) may
+        increment the fingerprint counter. A mistyped key or bad offer should be
+        refused for its own reason, not for quota exhaustion.
+        """
+        faucet = self.faucet(
+            fingerprint_enabled=True,
+            fingerprint_fields=("user-agent",),
+            fingerprint_per_hour=1,
+            fingerprint_per_day=100,
+            # Disable IP-based limits for this test
+            accounts_per_network_per_hour=100,
+            accounts_per_network_per_day=100,
+            offers_per_network_per_hour=100,
+        )
+
+        # First valid registration consumes the single hourly fingerprint slot.
+        offer = faucet.offer("203.0.113.5")
+        result = faucet.register(
+            self.request(offer, name=offer["names"][0]),
+            "203.0.113.5",
+            {"user-agent": "agent"},
+        )
+        self.assertIn("account", result)
+
+        # A second registration with an invalid key is refused for the key, not
+        # for fingerprint quota exhaustion (the failed attempt did not consume a slot).
+        bad = self.request(offer, name=offer["names"][1], owner_key="nonsense")
+        reason = self.refused(
+            400,
+            faucet.register,
+            bad,
+            "203.0.113.5",
+            {"user-agent": "agent"},
+        )
+        self.assertIn("public key", reason)
+        self.assertNotIn("fingerprint", reason)
+
 
 if __name__ == "__main__":
     unittest.main()

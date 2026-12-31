@@ -148,11 +148,20 @@ class Faucet:
                     f"Please wait {remaining} second(s) before registering.", 429
                 )
 
-        # Browser fingerprinting: rate limit by fingerprint hash
+        pair = names.word_pair_for_scheme(name, self.config.naming_scheme)
+        if pair is None or not self._pair_free(pair):
+            raise Refused(
+                "That name has just been taken. Please ask for new names.", 409
+            )
+        return name, keys, offer, pair
+
+    def reserve_slot(self, name, pair, offer_id, address, fingerprint=None):
+        """Reserve a place under all limits before anything is sent."""
+        day = int(self.clock() // 86400)
+        hour = int(self.clock() // 3600)
+        # Browser fingerprinting: rate limit by fingerprint hash before spending.
         if self.config.fingerprint_enabled:
             fp_client = self._fingerprint_client(fingerprint or {})
-            hour = int(self.clock() // 3600)
-            day = int(self.clock() // 86400)
             if self.config.fingerprint_per_hour > 0:
                 self._within_limit(
                     self.store.count_registration,
@@ -169,18 +178,6 @@ class Faucet:
                     day,
                     self.config.fingerprint_per_day,
                 )
-
-        pair = names.word_pair_for_scheme(name, self.config.naming_scheme)
-        if pair is None or not self._pair_free(pair):
-            raise Refused(
-                "That name has just been taken. Please ask for new names.", 409
-            )
-        return name, keys, offer, pair
-
-    def reserve_slot(self, name, pair, offer_id, address):
-        """Reserve a place under all limits before anything is sent."""
-        day = int(self.clock() // 86400)
-        hour = int(self.clock() // 3600)
         self._within_limit(
             self.store.count_registration,
             self._client(address, hour),
@@ -215,7 +212,7 @@ class Faucet:
                     "fee": operation["fee"]["amount"] / UNIT,
                 },
             }
-        self.reserve_slot(name, pair, offer["id"], address)
+        self.reserve_slot(name, pair, offer["id"], address, fingerprint)
         try:
             transaction = self._signed(operation)
         except Exception:
