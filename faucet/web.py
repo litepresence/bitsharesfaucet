@@ -74,14 +74,18 @@ def create_app(faucet):
         return body.get("account") if isinstance(body, dict) else None
 
     def extract_fingerprint(environ):
-        """Extract configured fingerprint headers from request."""
+        """Extract configured fingerprint headers from request.
+
+        Always returns a dict (possibly empty) so fingerprint rate limiting
+        still applies when a client sends none of the configured headers.
+        """
         fp = {}
         for field in config.fingerprint_fields:
             header_name = "HTTP_" + field.upper().replace("-", "_")
             value = environ.get(header_name, "")
             if value:
                 fp[field] = value
-        return fp if fp else None
+        return fp
 
     def answer(environ):
         method, path = environ["REQUEST_METHOD"], environ.get("PATH_INFO", "").rstrip(

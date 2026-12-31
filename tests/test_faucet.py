@@ -601,6 +601,24 @@ class Settings(Case):
             path.write_text(text)
             self.assertRaises((ValueError, TypeError), load, path)
 
+    def test_fingerprint_requires_fields_when_enabled(self):
+        """Test that fingerprint_enabled=True requires non-empty fingerprint_fields."""
+        example = (Path(__file__).parent.parent / "config.example.toml").read_text()
+        path = self.folder / "config.toml"
+        # fingerprint_enabled without fingerprint_fields should fail
+        text = example + "\nfingerprint_enabled = true\n"
+        path.write_text(text)
+        self.assertRaises(ValueError, load, path)
+        # fingerprint_enabled with fingerprint_fields should work
+        text = (
+            example
+            + '\nfingerprint_enabled = true\nfingerprint_fields = ["user-agent"]\n'
+        )
+        path.write_text(text)
+        config = load(path)
+        self.assertTrue(config.fingerprint_enabled)
+        self.assertEqual(config.fingerprint_fields, ["user-agent"])
+
 
 class Pow(Case):
     def test_cpu_pow_challenge_and_verify(self):
@@ -969,6 +987,39 @@ class Pow(Case):
         request = self.request(offer)
         result = faucet.register(request, "203.0.113.5")
         self.assertIn("account", result)
+
+    def test_fingerprint_still_applies_without_headers(self):
+        """Test that fingerprint rate limiting applies even when headers are missing."""
+        faucet = self.faucet(
+            fingerprint_enabled=True,
+            fingerprint_fields=("user-agent",),
+            fingerprint_per_hour=1,
+            fingerprint_per_day=100,
+            # Disable IP-based limits
+            accounts_per_network_per_hour=100,
+            accounts_per_network_per_day=100,
+            offers_per_network_per_hour=100,
+        )
+
+        # First registration with no headers - succeeds (first use of empty fingerprint)
+        offer1 = faucet.offer("203.0.113.5")
+        request = self.request(offer1, name=offer1["names"][0])
+        result = faucet.register(request, "203.0.113.5", {})
+        self.assertIn("account", result)
+
+        # Second registration with no headers - refused (empty fingerprint limit hit)
+        offer2 = faucet.offer("203.0.113.5")
+        request = self.request(offer2, name=offer2["names"][0])
+        self.assertIn(
+            "fingerprint",
+            self.refused(
+                429,
+                faucet.register,
+                request,
+                "203.0.113.5",
+                {},
+            ).lower(),
+        )
 
     def test_fingerprint_different_agents_different_limits(self):
         """Test that different fingerprints have separate limits."""

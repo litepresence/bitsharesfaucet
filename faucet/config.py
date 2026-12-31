@@ -87,6 +87,10 @@ class Config:
             raise ValueError("fingerprint_per_hour cannot be negative")
         if self.fingerprint_per_day < 0:
             raise ValueError("fingerprint_per_day cannot be negative")
+        if self.fingerprint_enabled and not self.fingerprint_fields:
+            raise ValueError(
+                "fingerprint_fields must not be empty when fingerprint_enabled is True"
+            )
 
 
 def load(path):

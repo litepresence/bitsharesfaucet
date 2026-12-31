@@ -131,11 +131,14 @@ class Faucet:
                 raise Refused("Offer missing timestamp. Please request new names.", 400)
             age = self.clock() - issued
             if age < self.config.min_offer_age_seconds:
-                raise Refused("Please wait before registering.", 429)
+                remaining = self.config.min_offer_age_seconds - int(age)
+                raise Refused(
+                    f"Please wait {remaining} second(s) before registering.", 429
+                )
 
         # Browser fingerprinting: rate limit by fingerprint hash
-        if self.config.fingerprint_enabled and fingerprint:
-            fp_client = self._fingerprint_client(fingerprint)
+        if self.config.fingerprint_enabled:
+            fp_client = self._fingerprint_client(fingerprint or {})
             hour = int(self.clock() // 3600)
             day = int(self.clock() // 86400)
             if self.config.fingerprint_per_hour > 0:
