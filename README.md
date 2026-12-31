@@ -40,6 +40,18 @@ Apart from `offer`, step 3 is the request bitshares-ui already sends. Errors loo
 
 Every request to `/api/` must include an `Origin` header matching an entry in `wallet_origins`; requests without one get `403 Forbidden`. The root `/` info endpoint stays public.
 
+## Spam defenses
+
+The faucet layers defenses from cheapest to most expensive. Cheap checks reject bots and typos immediately; expensive checks (Proof of Work) run last so humans only solve a challenge once everything else has passed.
+
+- **Honeypot fields** (`honeypot_fields`): field names that, if present in a registration request, mark it as a bot. Real wallets never send these, so this costs humans nothing. Enabled by default (`["website", "url"]`).
+- **Minimum offer age** (`min_offer_age_seconds`): humans need seconds to read names and copy keys; bots register instantly. A short delay stops instant bots without annoying a person. Defaults to 5 seconds.
+- **Raw API request rate limiting** (`requests_per_network_per_hour`, `requests_per_network_per_day`): counts every `/api` hit per network at the door, before any business logic runs. Stops scanners and bots that hammer endpoints. Humans making a handful of requests are unaffected.
+- **Failure-based blocking** (`max_refusals_per_hour`): a network that keeps getting refusals (bad keys, forged offers, bad Proof of Work) is blocked for the rest of the hour. Typoing a key once or twice is fine; hammering malformed requests is not.
+- **Proof of Work** (`pow_cpu`, `pow_ram_kib`, `pow_ram_iterations`): optional CPU hashcash and RAM memory-hard challenges. Raises the cost of automated requests but also makes humans wait and drains mobile battery. Disabled by default; enable only under active abuse.
+- **Browser fingerprinting** (`fingerprint_enabled`, `fingerprint_per_hour`, `fingerprint_per_day`): hashes headers to identify clients beyond IP. Useful for browser-based wallets; less useful for desktop/mobile apps that don't send consistent headers. Disabled by default.
+- **Per-network and global limits** (`accounts_per_network_*`, `accounts_per_day`, `accounts_in_total`): enforced inside SQLite transactions so simultaneous requests can't both take the last free slot.
+
 ## Going live
 
 1. Use a lifetime member account that holds only a small balance. Its active key will be on the server.
